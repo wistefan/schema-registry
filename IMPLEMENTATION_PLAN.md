@@ -82,6 +82,11 @@ Write the API contracts and generate server interfaces and models from them.
     plus `build-helper-maven-plugin`, as TIL does.
   - Bracketed query names (`page[after]`) must keep their wire name through `@QueryValue("page[after]")`. Verify this
     in the generated code.
+  - Free-form JSON is `io.micronaut.json.tree.JsonNode`. Map the free-form `type: object` (request `schema`,
+    `metadata[]`, the metadata POST body, and the raw-body GET responses) to it with `typeMappings`/`importMappings`
+    in both executions. Check in the generated interfaces that these are `JsonNode`/`List<JsonNode>` and not
+    `Object`/`Map<String, Object>`. Boxed Maps can change numbers before hashing, and returning a `String` from such
+    an operation would be serialised as a JSON string literal (double-encoding one layer above the jsonb issue).
 - Test: `OpenApiSpecTest`, a parameterized test over both spec files, checks that each parses without errors using
   `io.swagger.parser.v3:swagger-parser` (test scope).
 
@@ -141,6 +146,11 @@ Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs 
   - SHA-256 hashing, plus a small hand-written base58btc encoder. Name the multibase prefix `z` and the hex prefix
     `0x` as constants.
   - Methods `revisionId(json)`, `schemaId(firstRevisionJson)` and `metadataId(json)`.
+  - The service serialises each incoming `JsonNode` once with `JsonMapper.writeValueAsString`. That one string is
+    hashed (after JCS) and stored in the jsonb column, so IDs and stored content come from the same text. Reads parse
+    the stored text back into a `JsonNode`.
+  - JCS defines numbers as IEEE-754 doubles, so a number that is not a finite double is rejected with 400 instead of
+    being hashed with a silent rounding.
 - `org.fiware.iam.service.SchemaService` (`@Singleton`, `@Transactional` on writes):
   - Writes: `create(schema, metadata)`, `addRevision(schemaId, schema, metadata)`, `delete(schemaId)`,
     `addMetadata(schemaId, revisionId, metadata)` and `deleteMetadata(...)`.
@@ -156,7 +166,8 @@ Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs 
   `ConflictException`.
 - Validation: the schema body must be a non-empty JSON object. Do not validate the JSON-Schema dialect; EBSI accepts any.
 - Tests:
-  - Parameterized `IdGeneratorTest`: known vectors, key-order independence, and the expected formats.
+  - Parameterized `IdGeneratorTest`: known vectors, key-order independence, numbers (integers above 2^53, `0.1`,
+    `1e300`, `-0`), and the expected formats.
   - Service ITs on `PostgresTestBase`: create, add revision, duplicate revision in the same schema gives a conflict
     (also the revert A -> B -> A), the same content as a revision of schema A and as a new schema B succeeds,
     concurrent `addRevision` calls on one schema yield consecutive revision numbers without errors, delete cascades.
@@ -182,7 +193,8 @@ Acceptance: every management operation behaves as the spec says, and the ITs pas
 - `org.fiware.iam.tsr.PageLinks` is a helper that builds the `self`/`first`/`prev`/`next`/`last` URLs and `total`/`pageSize`.
   It matches EBSI: links always present, `prev`/`next` clamped, and an empty result still links to page 1.
 - `href`s are absolute and based on `registry.base-url`, or on the request when that is unset.
-- Raw schema and metadata bodies are returned as stored JSON with content type `application/json`.
+- Raw schema and metadata bodies are returned as the `JsonNode` parsed from the stored jsonb, with content type
+  `application/json` (never as a `String`, see Step 2).
   The metadata endpoints also accept `Accept: application/ld+json`.
 - 400 on invalid IDs or paging values (enforced by the bean-validation annotations from Step 2 and mapped by the
   Step 5 handlers), and 404 when not found, all as problem+json.
@@ -191,6 +203,9 @@ Acceptance: every management operation behaves as the spec says, and the ITs pas
   - `TrustedSchemasRegistryControllerIT`: create data through the management API, then check every read
     endpoint, the response shapes, paging across several pages, and the errors. Parameterized 400 cases: malformed
     `schemaId`/`schemaRevisionId`/`metadataId`, `page[after]=0`, `page[size]=0`, `page[size]=51`, non-numeric paging.
+  - Round-trip check: every raw `GET` returns a JSON object (not a string), and `sha256(JCS(body))` equals the ID in
+    the URL (`schemaRevisionId` or `metadataId`; for the first revision it also derives the `schemaId`). Use a fixture
+    with nested objects, large integers and decimals, so both double-encoding and number drift fail the test.
 
 Acceptance: response shapes match the Overview examples, and all tests pass.
 

@@ -155,6 +155,11 @@ Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs 
     the same double again, `sha256(JCS(GET body))` still equals the ID.
     - Only numbers that overflow to `±Infinity` (e.g. `1e400`) get a 400 that names the value, because JCS cannot
       serialise them. Check this explicitly before canonicalising, so the canonicalizer never throws.
+    - Numbers that Postgres `numeric` cannot store also get a 400 that names the value, because jsonb would fail the
+      INSERT with SQLState `22003`. Compare the parsed `BigDecimal` against named constants for numeric's limits:
+      at most 16383 digits after the decimal point (`scale()`, trailing zeros count, e.g. `1e-20000`), and at most
+      131072 before it (cannot be hit by a finite double, but check it anyway).
+      Underflow alone is fine: `1e-400` is stored exactly and canonicalises to `0`.
     - Accepted consequence: two documents that differ only beyond double precision (e.g. `9007199254740993` vs
       `9007199254740992`) get the same ID. Within one schema the second is a duplicate revision (409), like in EBSI.
   - Numbers must reach the service exactly, so stored content keeps the client's value (e.g. int64 max
@@ -164,6 +169,9 @@ Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs 
     jackson-core's `getDecimalValue()`/`getBigIntegerValue()`.
   - Postgres `jsonb` rejects the string escape `\u0000` (in values or keys). The service walks the incoming
     `JsonNode` and rejects it with 400 before any INSERT. The Step 5 handlers back this up for anything missed.
+  - The same walk rejects unpaired UTF-16 surrogates (e.g. `"\ud800"`, `"\udc00"`, in values or keys) with 400.
+    Otherwise serialisation, JCS or the driver's UTF-8 encoding would throw (500) or replace them with `?`, so stored
+    content and ID would no longer match what the client sent. Valid pairs such as `"\ud83d\ude00"` are accepted.
 - `org.fiware.iam.service.SchemaService` (`@Singleton`, `@Transactional` on writes):
   - Writes: `create(schema, metadata)`, `addRevision(schemaId, schema, metadata)`, `delete(schemaId)`,
     `addMetadata(schemaId, revisionId, metadata)` and `deleteMetadata(...)`.
@@ -185,9 +193,10 @@ Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs 
     `9007199254740993` -> `9007199254740992`, `9223372036854775807` -> `9223372036854776000`,
     `-9223372036854775808` -> `-9223372036854776000`, `1152921504606846976` (2^60) -> `1152921504606847000`,
     `0.1` -> `0.1`, `0.1000000000000000000000001` -> `0.1`, `1e300` -> `1e+300`, `1E-7` -> `1e-7`, `-0` -> `0`,
-    `1.50` -> `1.5`; rejected: `1e400`, `-1e400`. Also check that the 1e300 that jsonb returns as a 301-digit integer
+    `1.50` -> `1.5`, `1e-400` -> `0`; rejected: `1e400`, `-1e400`, `1e-20000`. Also check that the 1e300 that jsonb returns as a 301-digit integer
     canonicalises back to `1e+300`.
-  - Validation tests: a `\u0000` escape in a string value or a key gets a 400.
+  - Validation tests: a `\u0000` escape and the lone surrogates `\ud800` and `\udc00`, each in a string value or a key,
+    get a 400. A valid surrogate pair is accepted.
   - Service ITs on `PostgresTestBase`: create, add revision, duplicate revision in the same schema gives a conflict
     (also the revert A -> B -> A), the same content as a revision of schema A and as a new schema B succeeds,
     concurrent `addRevision` calls on one schema yield consecutive revision numbers without errors, delete cascades.
@@ -204,13 +213,13 @@ Acceptance: all ID and service tests pass, and IDs match the regex patterns from
   `application/problem+json`: 400, 404 and 409 with `type: about:blank`, `title`, `status` and `detail`.
   - 400 covers `jakarta.validation.ConstraintViolationException` (replacing Micronaut's default
     `ConstraintExceptionHandler`), conversion errors for non-numeric paging values, and unreadable bodies.
-    It also covers the Step 4 non-finite number and `\u0000` rejections, and, as a backstop, Postgres data exceptions on
-    jsonb input (SQLState `22P05` untranslatable character, `22P02` invalid text representation) so they never
-    surface as a 500.
+    It also covers the Step 4 number (non-finite, outside numeric's range), `\u0000` and lone-surrogate rejections,
+    and, as a backstop, Postgres data exceptions on jsonb input (SQLState `22P05` untranslatable character, `22P02`
+    invalid text representation, `22003` numeric value out of range) so they never surface as a 500.
   - 409 covers `ConflictException`.
 - Tests: `SchemaManagementControllerIT` with `@MicronautTest` + Postgres and `HttpClient`. Cover the happy paths
   and the 400/404/409 cases, using parameterized tests for the error matrix. The 400 matrix includes `1e400`,
-  `-1e400` and a `\u0000` escape, each in both `schema` and `metadata`. `9223372036854775807` and a 25-digit decimal
+  `-1e400`, `1e-20000`, a `\u0000` escape and a lone `\ud800`, each in both `schema` and `metadata`. `9223372036854775807` and a 25-digit decimal
   are accepted (201).
 
 Acceptance: every management operation behaves as the spec says, and the ITs pass.

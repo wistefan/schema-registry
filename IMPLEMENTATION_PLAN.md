@@ -106,10 +106,17 @@ Acceptance: `mvn verify` generates both interface sets, compiles, and the spec t
 - `org.fiware.iam.persistence`:
   - `@MappedEntity` records `SchemaEntity`, `SchemaRevisionEntity` and `RevisionMetadataEntity`, with `content` as
     `String` + `@TypeDef(type = DataType.JSON)` mapped to jsonb.
+    Depending on the Micronaut Data version, this mapping can double-encode the String as a JSON string literal or fail
+    with `jsonb vs character varying`. If it does, fall back to `@ColumnTransformer(write = "?::jsonb")` on a plain
+    `String` column.
   - `@JdbcRepository(dialect = POSTGRES)` interfaces with pageable finders, e.g.
     `Page<SchemaEntity> findAll(Pageable)`, `Page<SchemaRevisionEntity> findBySchemaId(String, Pageable)`,
     `Optional<SchemaRevisionEntity> findFirstBySchemaIdOrderByRevisionNumberDesc(String)`,
     `Optional<SchemaRevisionEntity> findBySchemaIdAndId(String, String)`, and metadata equivalents keyed by `revision_pk`.
+  - Every paged finder has a deterministic, unique sort, because without `ORDER BY` Postgres may repeat or skip rows
+    across pages: schemas by `(created_at, id)`, revisions by `revision_number`, metadata by `pk`. Pass it as the
+    `Sort` of the `Pageable`, or use `OrderBy...` finder names.
+  - EBSI's 1-based `page[after]` maps to Micronaut's 0-based `Pageable.from(pageAfter - 1, pageSize, sort)`.
   - `SchemaRepository.findByIdForUpdate(String)` (Micronaut Data `ForUpdate` suffix, i.e. `SELECT ... FOR UPDATE`),
     used by Step 4 to serialise revision numbering.
 - `application.yaml`: datasource from env (`DATASOURCES_DEFAULT_URL`, etc.) with defaults for localhost. Keep Hikari
@@ -118,6 +125,12 @@ Acceptance: `mvn verify` generates both interface sets, compiles, and the spec t
 - Tests: an abstract `PostgresTestBase` providing a Testcontainers Postgres through `TestPropertyProvider`, and
   repository ITs for CRUD, cascade delete, paging order, latest-revision lookup, and the same revision content
   stored under two schemas.
+  - Paging-order IT: insert more rows than one page, with equal `created_at` values, and assert that walking all
+    pages returns every row exactly once in the defined order.
+  - jsonb IT: assert `jsonb_typeof(content) = 'object'` with a raw SQL query, because a plain round trip still passes
+    when the value is double-encoded.
+  - Move `ApplicationTest` from Step 1 onto `PostgresTestBase`. Once the datasource and Flyway exist, the context
+    can't start without a database, and the JDBC health indicator would report `/health` as DOWN.
 
 Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs pass.
 

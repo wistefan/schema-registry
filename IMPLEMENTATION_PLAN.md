@@ -63,16 +63,21 @@ Write the API contracts and generate server interfaces and models from them.
     Returns 201 with a `Location` header pointing at the TSR URL and a body `SchemaCreated {schemaId, schemaRevisionId, metadataIds[]}`.
     Returns 409 if the schema already exists.
   - `PUT /schema/{schemaId}`, same body. Adds a new revision and returns 200 with `SchemaCreated`.
-    Returns 404 for an unknown schema and 409 if an identical revision exists.
+    Returns 404 for an unknown schema and 409 if an identical revision already exists **in this schema**
+    (including a revert A -> B -> A). The same content under a different schema is allowed; see Step 3.
   - `DELETE /schema/{schemaId}` deletes the schema with all revisions and metadata. Returns 204, or 404.
   - `POST /schema/{schemaId}/revisions/{schemaRevisionId}/metadata`, body: free-form object.
     Returns 201 with `{metadataId}`, or 404/409.
   - `DELETE /schema/{schemaId}/revisions/{schemaRevisionId}/metadata/{metadataId}` returns 204 or 404.
   - Errors use `ProblemDetails`.
+- Dependencies: `micronaut-validation` (compile) and `micronaut-validation-processor` (annotation processor).
+  Without them the generated `jakarta.validation` annotations (`@Pattern`, `@Min`, `@Max`) are not enforced, and
+  malformed IDs or paging values would fall through to 404/500 instead of 400.
 - Codegen in `pom.xml`: `micronaut-maven-plugin` goal `generate-openapi-server`, one execution per spec, using
   micronaut-openapi-generator 7.x.
   - Packages: `org.fiware.iam.tsr.api`/`.model` and `org.fiware.iam.management.api`/`.model`.
-  - Options: serde/`@Serdeable` models, `useOptional=false`, no reactive return types, generate interfaces only (no controller stubs).
+  - Options: serde/`@Serdeable` models, `useBeanValidation=true`, `useOptional=false`, no reactive return types,
+    generate interfaces only (no controller stubs).
   - Fallback if the plugin goal can't handle two specs: `openapi-generator-maven-plugin` (`java-micronaut-server`)
     plus `build-helper-maven-plugin`, as TIL does.
   - Bracketed query names (`page[after]`) must keep their wire name through `@QueryValue("page[after]")`. Verify this
@@ -88,22 +93,31 @@ Acceptance: `mvn verify` generates both interface sets, compiles, and the spec t
   `org.testcontainers:junit-jupiter`.
 - `src/main/resources/db/migration/V1__init.sql`:
   - `schema(id varchar PRIMARY KEY, created_at timestamptz, updated_at timestamptz)`.
-  - `schema_revision(id varchar PRIMARY KEY, schema_id varchar REFERENCES schema ON DELETE CASCADE, revision_number int,
-    content jsonb NOT NULL, created_at timestamptz, UNIQUE(schema_id, revision_number))`.
-  - `revision_metadata(id varchar, revision_id varchar REFERENCES schema_revision ON DELETE CASCADE, content jsonb NOT NULL,
-    created_at timestamptz, PRIMARY KEY(revision_id, id))`.
+  - `schema_revision(pk bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id varchar NOT NULL,
+    schema_id varchar NOT NULL REFERENCES schema ON DELETE CASCADE, revision_number int NOT NULL, content jsonb NOT NULL,
+    created_at timestamptz, UNIQUE(schema_id, id), UNIQUE(schema_id, revision_number))`.
+  - `revision_metadata(pk bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id varchar NOT NULL,
+    revision_pk bigint NOT NULL REFERENCES schema_revision(pk) ON DELETE CASCADE, content jsonb NOT NULL,
+    created_at timestamptz, UNIQUE(revision_pk, id))`.
+  - Revision and metadata IDs are pure content hashes, so they are unique **per schema** (per revision for metadata),
+    not globally. The same content may appear under two schemas. The surrogate `pk` keeps the entities simple
+    (no `@EmbeddedId`) and is never exposed through the API.
   - Indexes on the FK columns.
 - `org.fiware.iam.persistence`:
   - `@MappedEntity` records `SchemaEntity`, `SchemaRevisionEntity` and `RevisionMetadataEntity`, with `content` as
     `String` + `@TypeDef(type = DataType.JSON)` mapped to jsonb.
   - `@JdbcRepository(dialect = POSTGRES)` interfaces with pageable finders, e.g.
     `Page<SchemaEntity> findAll(Pageable)`, `Page<SchemaRevisionEntity> findBySchemaId(String, Pageable)`,
-    `Optional<SchemaRevisionEntity> findFirstBySchemaIdOrderByRevisionNumberDesc(String)`, and metadata equivalents.
+    `Optional<SchemaRevisionEntity> findFirstBySchemaIdOrderByRevisionNumberDesc(String)`,
+    `Optional<SchemaRevisionEntity> findBySchemaIdAndId(String, String)`, and metadata equivalents keyed by `revision_pk`.
+  - `SchemaRepository.findByIdForUpdate(String)` (Micronaut Data `ForUpdate` suffix, i.e. `SELECT ... FOR UPDATE`),
+    used by Step 4 to serialise revision numbering.
 - `application.yaml`: datasource from env (`DATASOURCES_DEFAULT_URL`, etc.) with defaults for localhost. Keep Hikari
   pool small (`maximum-pool-size` and `minimum-idle` as configurable properties). Enable Flyway.
 - `docker-compose.yaml` with Postgres for local runs.
 - Tests: an abstract `PostgresTestBase` providing a Testcontainers Postgres through `TestPropertyProvider`, and
-  repository ITs for CRUD, cascade delete, paging order and latest-revision lookup.
+  repository ITs for CRUD, cascade delete, paging order, latest-revision lookup, and the same revision content
+  stored under two schemas.
 
 Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs pass.
 
@@ -118,13 +132,21 @@ Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs 
   - Writes: `create(schema, metadata)`, `addRevision(schemaId, schema, metadata)`, `delete(schemaId)`,
     `addMetadata(schemaId, revisionId, metadata)` and `deleteMetadata(...)`.
   - Read methods return pages and raw JSON.
-  - Revision numbers increase per schema, and `updated_at` is maintained.
+  - Revision numbers increase per schema, and `updated_at` is maintained. `addRevision`, `addMetadata` and
+    `deleteMetadata` first lock the parent row with `SchemaRepository.findByIdForUpdate` inside the `@Transactional`
+    write, so concurrent `PUT`s on one schema serialise and each reads the current max revision number.
+  - Conflicts are checked explicitly before inserting (existing schemaId, revision ID within the schema, metadata ID
+    within the revision) and raise `ConflictException`. As a backstop, a unique-constraint violation from the
+    database (e.g. two concurrent `POST /schema` with the same body) is also translated to `ConflictException`,
+    so it never surfaces as a 500.
 - `org.fiware.iam.exception`: `SchemaNotFoundException`, `RevisionNotFoundException`, `MetadataNotFoundException`,
   `ConflictException`.
 - Validation: the schema body must be a non-empty JSON object. Do not validate the JSON-Schema dialect; EBSI accepts any.
 - Tests:
   - Parameterized `IdGeneratorTest`: known vectors, key-order independence, and the expected formats.
-  - Service ITs on `PostgresTestBase`: create, add revision, duplicate revision gives a conflict, delete cascades.
+  - Service ITs on `PostgresTestBase`: create, add revision, duplicate revision in the same schema gives a conflict
+    (also the revert A -> B -> A), the same content as a revision of schema A and as a new schema B succeeds,
+    concurrent `addRevision` calls on one schema yield consecutive revision numbers without errors, delete cascades.
 
 Acceptance: all ID and service tests pass, and IDs match the regex patterns from the specs.
 
@@ -134,6 +156,9 @@ Acceptance: all ID and service tests pass, and IDs match the regex patterns from
 - The `Location` header uses a configurable `registry.base-url`, falling back to the request host.
 - `org.fiware.iam.exception` holds `ExceptionHandler`s that map domain exceptions and bad requests to
   `application/problem+json`: 400, 404 and 409 with `type: about:blank`, `title`, `status` and `detail`.
+  - 400 covers `jakarta.validation.ConstraintViolationException` (replacing Micronaut's default
+    `ConstraintExceptionHandler`), conversion errors for non-numeric paging values, and unreadable bodies.
+  - 409 covers `ConflictException`.
 - Tests: `SchemaManagementControllerIT` with `@MicronautTest` + Postgres and `HttpClient`. Cover the happy paths
   and the 400/404/409 cases, using parameterized tests for the error matrix.
 
@@ -146,11 +171,13 @@ Acceptance: every management operation behaves as the spec says, and the ITs pas
 - `href`s are absolute and based on `registry.base-url`, or on the request when that is unset.
 - Raw schema and metadata bodies are returned as stored JSON with content type `application/json`.
   The metadata endpoints also accept `Accept: application/ld+json`.
-- 400 on invalid IDs or paging values, and 404 when not found, all as problem+json.
+- 400 on invalid IDs or paging values (enforced by the bean-validation annotations from Step 2 and mapped by the
+  Step 5 handlers), and 404 when not found, all as problem+json.
 - Tests:
   - Parameterized `PageLinksTest` covering first, middle, last and empty pages.
   - `TrustedSchemasRegistryControllerIT`: create data through the management API, then check every read
-    endpoint, the response shapes, paging across several pages, and the errors.
+    endpoint, the response shapes, paging across several pages, and the errors. Parameterized 400 cases: malformed
+    `schemaId`/`schemaRevisionId`/`metadataId`, `page[after]=0`, `page[size]=0`, `page[size]=51`, non-numeric paging.
 
 Acceptance: response shapes match the Overview examples, and all tests pass.
 

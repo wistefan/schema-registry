@@ -149,17 +149,19 @@ Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs 
   - The service serialises each incoming `JsonNode` once with `JsonMapper.writeValueAsString`. That one string is
     hashed (after JCS) and stored in the jsonb column, so IDs and stored content come from the same text. Reads parse
     the stored text back into a `JsonNode`.
-  - Number rule: JCS serialises numbers as IEEE-754 doubles, and jsonb stores them as exact `numeric`. So a number is
-    accepted only if converting it to a double loses nothing. With `v` the exact `BigDecimal` value of the input,
-    `d = v.doubleValue()`, the number is accepted iff `d` is finite and
-    `new BigDecimal(Double.toString(d)).compareTo(v) == 0` (Java 19+ `Double.toString` is the shortest round-trip
-    form, like ECMAScript). Everything else gets a 400 that names the offending value, so hash and stored content can
-    never disagree. Examples: `0.1` and `2^53` pass, while `2^53+1`, `0.1000000000000000000000001` and `1e400` are
-    rejected.
-  - The check needs the exact input value, so floats must reach the service as `BigDecimal` and large integers as
-    `BigInteger`, not as a `Double` rounded during parsing. Verify this with a test that posts a 25-digit decimal and
-    expects the 400. If serde-jackson's `JsonNode` decoding yields a `Double`, register a custom `JsonNode`
-    deserializer that reads numbers with jackson-core's `getDecimalValue()`/`getBigIntegerValue()`.
+  - Number rule (owner decision: behave like EBSI): any number is accepted as long as its nearest IEEE-754 double is
+    finite. IDs are computed over the JCS form, where every number is serialised as that double (ECMAScript
+    shortest form), while jsonb stores and returns the exact value as sent. Because the stored exact value rounds to
+    the same double again, `sha256(JCS(GET body))` still equals the ID.
+    - Only numbers that overflow to `±Infinity` (e.g. `1e400`) get a 400 that names the value, because JCS cannot
+      serialise them. Check this explicitly before canonicalising, so the canonicalizer never throws.
+    - Accepted consequence: two documents that differ only beyond double precision (e.g. `9007199254740993` vs
+      `9007199254740992`) get the same ID. Within one schema the second is a duplicate revision (409), like in EBSI.
+  - Numbers must reach the service exactly, so stored content keeps the client's value (e.g. int64 max
+    `9223372036854775807` must not be stored as `9223372036854775808` or `9.223372036854776E18`). Floats must arrive
+    as `BigDecimal` and large integers as `BigInteger`, never as a `Double` rounded during parsing. If serde-jackson's
+    `JsonNode` decoding yields a `Double`, register a custom `JsonNode` deserializer that reads numbers with
+    jackson-core's `getDecimalValue()`/`getBigIntegerValue()`.
   - Postgres `jsonb` rejects the string escape `\u0000` (in values or keys). The service walks the incoming
     `JsonNode` and rejects it with 400 before any INSERT. The Step 5 handlers back this up for anything missed.
 - `org.fiware.iam.service.SchemaService` (`@Singleton`, `@Transactional` on writes):
@@ -179,14 +181,18 @@ Acceptance: migrations apply on Testcontainers Postgres, and the repository ITs 
 - Tests:
   - Parameterized `IdGeneratorTest`: known vectors, key-order independence, and the expected formats.
   - Parameterized number vectors (input -> JCS form, or 400), following the number rule above:
-    `9007199254740991` -> `9007199254740991`, `9007199254740992` -> `9007199254740992`, `0.1` -> `0.1`,
-    `1e300` -> `1e+300`, `1E-7` -> `1e-7`, `-0` -> `0`, `1.50` -> `1.5`; rejected: `9007199254740993`,
-    `0.1000000000000000000000001`, `1e400`. Also check that the 1e300 that jsonb returns as a 301-digit integer
+    `9007199254740991` -> `9007199254740991`, `9007199254740992` -> `9007199254740992`,
+    `9007199254740993` -> `9007199254740992`, `9223372036854775807` -> `9223372036854776000`,
+    `-9223372036854775808` -> `-9223372036854776000`, `1152921504606846976` (2^60) -> `1152921504606847000`,
+    `0.1` -> `0.1`, `0.1000000000000000000000001` -> `0.1`, `1e300` -> `1e+300`, `1E-7` -> `1e-7`, `-0` -> `0`,
+    `1.50` -> `1.5`; rejected: `1e400`, `-1e400`. Also check that the 1e300 that jsonb returns as a 301-digit integer
     canonicalises back to `1e+300`.
   - Validation tests: a `\u0000` escape in a string value or a key gets a 400.
   - Service ITs on `PostgresTestBase`: create, add revision, duplicate revision in the same schema gives a conflict
     (also the revert A -> B -> A), the same content as a revision of schema A and as a new schema B succeeds,
     concurrent `addRevision` calls on one schema yield consecutive revision numbers without errors, delete cascades.
+    A schema containing `9223372036854775807` and a 25-digit decimal is read back with both values unchanged.
+    Adding a revision that differs from the latest only beyond double precision gives a conflict.
 
 Acceptance: all ID and service tests pass, and IDs match the regex patterns from the specs.
 
@@ -198,13 +204,14 @@ Acceptance: all ID and service tests pass, and IDs match the regex patterns from
   `application/problem+json`: 400, 404 and 409 with `type: about:blank`, `title`, `status` and `detail`.
   - 400 covers `jakarta.validation.ConstraintViolationException` (replacing Micronaut's default
     `ConstraintExceptionHandler`), conversion errors for non-numeric paging values, and unreadable bodies.
-    It also covers the Step 4 number and `\u0000` rejections, and, as a backstop, Postgres data exceptions on
+    It also covers the Step 4 non-finite number and `\u0000` rejections, and, as a backstop, Postgres data exceptions on
     jsonb input (SQLState `22P05` untranslatable character, `22P02` invalid text representation) so they never
     surface as a 500.
   - 409 covers `ConflictException`.
 - Tests: `SchemaManagementControllerIT` with `@MicronautTest` + Postgres and `HttpClient`. Cover the happy paths
-  and the 400/404/409 cases, using parameterized tests for the error matrix. The 400 matrix includes
-  `9007199254740993`, a 25-digit decimal, `1e400` and a `\u0000` escape, each in both `schema` and `metadata`.
+  and the 400/404/409 cases, using parameterized tests for the error matrix. The 400 matrix includes `1e400`,
+  `-1e400` and a `\u0000` escape, each in both `schema` and `metadata`. `9223372036854775807` and a 25-digit decimal
+  are accepted (201).
 
 Acceptance: every management operation behaves as the spec says, and the ITs pass.
 
@@ -225,9 +232,10 @@ Acceptance: every management operation behaves as the spec says, and the ITs pas
     `schemaId`/`schemaRevisionId`/`metadataId`, `page[after]=0`, `page[size]=0`, `page[size]=51`, non-numeric paging.
   - Round-trip check: every raw `GET` returns a JSON object (not a string), and `sha256(JCS(body))` equals the ID in
     the URL (`schemaRevisionId` or `metadataId`; for the first revision it also derives the `schemaId`). Use a fixture
-    with nested objects, integers at the edge of the accepted range (`9007199254740991`, `-9007199254740991`,
-    `1e300`) and decimals (`0.1`, `123.456`, `1E-7`), all accepted by the Step 4 number rule. Both double-encoding
-    and number drift then fail the test.
+    with nested objects, integers inside and beyond double precision (`9007199254740991`, `9007199254740993`,
+    `9223372036854775807`, `-9223372036854775808`, `1e300`) and decimals (`0.1`, `123.456`, `1E-7`, a 25-digit
+    decimal). Also assert that the integers beyond double precision come back exactly as sent. Double-encoding,
+    number drift in storage and a hash over the wrong number form then all fail the test.
 
 Acceptance: response shapes match the Overview examples, and all tests pass.
 
@@ -251,6 +259,8 @@ Acceptance: response shapes match the Overview examples, and all tests pass.
 - `README.md` covers:
   - Purpose, with links to EBSI TSR v3 and TIL.
   - API overview, with links to `api/*.yaml`.
+  - ID derivation: IDs are hashed over the JCS form, so numbers count as their nearest double (as in EBSI), while
+    the stored and returned JSON keeps the exact numbers. Documents differing only beyond double precision share an ID.
   - Configuration table (datasource, `registry.base-url`, pool and thread settings).
   - Running with docker-compose.
   - Building JVM and native images.

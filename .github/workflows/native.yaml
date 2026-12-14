@@ -1,0 +1,61 @@
+name: Native image
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+env:
+  IMAGE_REPOSITORY: quay.io/seamware/schema-registry
+  IMAGE_TAG: ci
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: schemaregistry
+          POSTGRES_USER: schemaregistry
+          POSTGRES_PASSWORD: schemaregistry
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U schemaregistry -d schemaregistry"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Micronaut plugin insists on a GraalVM JDK; the image itself is compiled in the builder container.
+      - name: Set up GraalVM 25
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: graalvm-community
+          cache: maven
+
+      - name: Build native image
+        run: mvn -B package -Dpackaging=docker-native -DskipTests -Dimage.repository="${IMAGE_REPOSITORY}" -Dimage.tag="${IMAGE_TAG}"
+
+      - name: Start native image
+        run: |
+          docker run -d --name schema-registry --network host \
+            -e DATASOURCES_DEFAULT_URL=jdbc:postgresql://localhost:5432/schemaregistry \
+            "${IMAGE_REPOSITORY}:${IMAGE_TAG}"
+
+      - name: Smoke test
+        run: scripts/smoke-test.sh http://localhost:8080 http://localhost:8081
+
+      - name: Report memory footprint
+        if: always()
+        run: |
+          docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}' schema-registry \
+            | tee -a "${GITHUB_STEP_SUMMARY}"
+
+      - name: Container logs
+        if: failure()
+        run: docker logs schema-registry

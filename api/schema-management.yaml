@@ -1,0 +1,267 @@
+openapi: 3.0.3
+info:
+  title: Schema Management API
+  description: |
+    Management API of the schema registry: create, update and delete schemas, their revisions and metadata.
+    Created resources are readable through the Trusted Schemas Registry v3 API.
+    Served on its own port (registry.management.port, default 8081), not on the TSR API's port.
+  version: 1.0.0
+  license:
+    name: Apache 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+servers:
+  - url: /
+tags:
+  - name: schema
+    description: Management of schemas, revisions and revision metadata.
+paths:
+  /schema:
+    post:
+      tags:
+        - schema
+      operationId: createSchema
+      summary: Create schema
+      description: |
+        Creates a schema whose first revision is `schema` and attaches the optional `metadata` documents to it.
+        The schema ID is derived from the content, so posting the same first revision again returns 409.
+        `schema` must be a non-empty JSON object. A document containing a NUL character, an unpaired surrogate or a number
+        outside the storable range is rejected with 400; `detail` names the JSON pointer of the value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SchemaRequest'
+      responses:
+        '201':
+          description: Schema created.
+          headers:
+            Location:
+              description: TSR URL of the created schema.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchemaCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /schema/{schemaId}:
+    put:
+      tags:
+        - schema
+      operationId: updateSchema
+      summary: Add schema revision
+      description: |
+        Adds a new revision to an existing schema. Fails with 409 if an identical revision already exists
+        in this schema, including a revert to an earlier revision.
+      parameters:
+        - $ref: '#/components/parameters/SchemaId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SchemaRequest'
+      responses:
+        '200':
+          description: Revision added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchemaCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags:
+        - schema
+      operationId: deleteSchema
+      summary: Delete schema
+      description: Deletes the schema with all its revisions and metadata.
+      parameters:
+        - $ref: '#/components/parameters/SchemaId'
+      responses:
+        '204':
+          description: Schema deleted.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /schema/{schemaId}/revisions/{schemaRevisionId}/metadata:
+    post:
+      tags:
+        - schema
+      operationId: addSchemaRevisionMetadata
+      summary: Add revision metadata
+      description: Attaches a metadata document to a schema revision.
+      parameters:
+        - $ref: '#/components/parameters/SchemaId'
+        - $ref: '#/components/parameters/SchemaRevisionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JsonObject'
+      responses:
+        '201':
+          description: Metadata added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetadataCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /schema/{schemaId}/revisions/{schemaRevisionId}/metadata/{metadataId}:
+    delete:
+      tags:
+        - schema
+      operationId: deleteSchemaRevisionMetadata
+      summary: Delete revision metadata
+      description: Removes a metadata document from a schema revision.
+      parameters:
+        - $ref: '#/components/parameters/SchemaId'
+        - $ref: '#/components/parameters/SchemaRevisionId'
+        - $ref: '#/components/parameters/MetadataId'
+      responses:
+        '204':
+          description: Metadata deleted.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+components:
+  parameters:
+    SchemaId:
+      name: schemaId
+      in: path
+      required: true
+      description: Schema ID, "z" followed by the base58btc-encoded SHA-256 of the first revision.
+      schema:
+        type: string
+        pattern: '^z[1-9A-HJ-NP-Za-km-z]+$'
+    SchemaRevisionId:
+      name: schemaRevisionId
+      in: path
+      required: true
+      description: Schema revision ID, "0x" followed by the hex-encoded SHA-256 of the canonicalised schema.
+      schema:
+        type: string
+        pattern: '^0x[0-9a-f]{64}$'
+    MetadataId:
+      name: metadataId
+      in: path
+      required: true
+      description: Metadata ID, "0x" followed by the hex-encoded SHA-256 of the canonicalised metadata.
+      schema:
+        type: string
+        pattern: '^0x[0-9a-f]{64}$'
+  responses:
+    BadRequest:
+      description: Invalid request.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NotFound:
+      description: The referenced resource does not exist.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Conflict:
+      description: The resource already exists.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    InternalServerError:
+      description: Unexpected server error.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    JsonObject:
+      type: object
+      description: |
+        Free-form JSON object. Its ID is the SHA-256 of its RFC 8785 (JCS) canonical form. It is returned with the
+        same content, but key order, whitespace and number notation may differ.
+    SchemaRequest:
+      type: object
+      required:
+        - schema
+      properties:
+        schema:
+          $ref: '#/components/schemas/JsonObject'
+        metadata:
+          type: array
+          description: Metadata documents to attach to the new revision, at most 100.
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/JsonObject'
+    SchemaCreated:
+      type: object
+      required:
+        - schemaId
+        - schemaRevisionId
+        - metadataIds
+      properties:
+        schemaId:
+          type: string
+          description: ID of the schema, also the last path segment of `Location`.
+        schemaRevisionId:
+          type: string
+          description: ID of the revision created by this request.
+        metadataIds:
+          type: array
+          description: IDs of the attached metadata, in request order.
+          items:
+            type: string
+    MetadataCreated:
+      type: object
+      required:
+        - metadataId
+      properties:
+        metadataId:
+          type: string
+    ProblemDetails:
+      type: object
+      description: RFC 7807 problem details.
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string

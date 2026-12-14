@@ -31,7 +31,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @MicronautTest(transactional = false)
-class RepositoryTest extends PostgresTestBase {
+class RepositoryIT extends PostgresTestBase {
 
 	private static final String SCHEMA_ID = "zSchemaA";
 	private static final String OTHER_SCHEMA_ID = "zSchemaB";
@@ -198,7 +198,7 @@ class RepositoryTest extends PostgresTestBase {
 
 	/** Inserts more rows than fit on one page, all with the same created_at, and returns how to page them. */
 	interface PagedFixture {
-		Paged prepare(RepositoryTest test);
+		Paged prepare(RepositoryIT test);
 	}
 
 	record Paged(List<String> expected, IntFunction<Page<String>> page) {

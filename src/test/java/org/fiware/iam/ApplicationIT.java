@@ -13,7 +13,7 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 @MicronautTest
-class ApplicationTest extends PostgresTestBase {
+class ApplicationIT extends PostgresTestBase {
 
 	private static final String HEALTH_PATH = "/health";
 

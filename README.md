@@ -164,6 +164,20 @@ It is built with the serial GC, `-O2` and `-march=compatibility`, so it runs on 
 and deletes it. Do not run it against a registry whose management API you do not own. CI runs it against the native
 image (`.github/workflows/native.yaml`).
 
+## Releases
+
+As in the [Trusted Issuers List](https://github.com/FIWARE/trusted-issuers-list), every pull request needs exactly one
+of the labels `major`, `minor` or `patch`. The next version is derived from it with the
+[FIWARE semver workflow](https://github.com/FIWARE/github-workflows):
+
+- On every push to a pull request, `.github/workflows/pre-release.yaml` pushes the native image
+  `quay.io/fiware/schema-registry:X.Y.Z-PRE-<pull request number>` and publishes a GitHub pre-release of that name.
+- On every merge to `main`, `.github/workflows/release.yaml` pushes `quay.io/fiware/schema-registry:X.Y.Z` and
+  publishes the GitHub release `X.Y.Z`.
+
+Both need the repository secrets `QUAY_USERNAME` and `QUAY_PASSWORD`. The repository variables `REGISTRY` (default
+`quay.io`) and `REPOSITORY` (default `fiware`) change where the image is pushed.
+
 ## Memory footprint
 
 Measured with the native image (`mvn package -Dpackaging=docker-native`, 175 MB image) against PostgreSQL 17 on

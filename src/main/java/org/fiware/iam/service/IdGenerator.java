@@ -36,17 +36,37 @@ public class IdGenerator {
 
 	/** {@code 0x} + hex(sha256(JCS(schema))). */
 	public String revisionId(String schemaJson) {
-		return HEX_PREFIX + HEX.formatHex(sha256(schemaJson));
+		return hexId(digest(schemaJson));
 	}
 
 	/** {@code z} + base58btc(sha256(JCS(first revision))). */
 	public String schemaId(String firstRevisionJson) {
-		return MULTIBASE_BASE58BTC_PREFIX + base58btc(sha256(firstRevisionJson));
+		return schemaId(digest(firstRevisionJson));
 	}
 
-	/** {@code 0x} + hex(sha256(JCS(metadata))). */
+	/** {@code 0x} + hex(sha256(JCS(metadata))); the same derivation as {@link #revisionId}. */
 	public String metadataId(String metadataJson) {
-		return HEX_PREFIX + HEX.formatHex(sha256(metadataJson));
+		return revisionId(metadataJson);
+	}
+
+	/** sha256 over the JCS form, from which both encodings derive; lets callers needing both hash once. */
+	public byte[] digest(String json) {
+		try {
+			return MessageDigest.getInstance(HASH_ALGORITHM)
+					.digest(canonicalize(json).getBytes(StandardCharsets.UTF_8));
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException("Every Java platform must provide " + HASH_ALGORITHM, e);
+		}
+	}
+
+	/** Hex-encoded ID ({@code 0x}…) of a {@link #digest}. */
+	public static String hexId(byte[] digest) {
+		return HEX_PREFIX + HEX.formatHex(digest);
+	}
+
+	/** Schema ID ({@code z} + base58btc) of a {@link #digest}. */
+	public static String schemaId(byte[] digest) {
+		return MULTIBASE_BASE58BTC_PREFIX + base58btc(digest);
 	}
 
 	/** RFC 8785 canonical form of the JSON text. */
@@ -55,15 +75,6 @@ public class IdGenerator {
 			return JsonCanonicalizer.canonicalize(jsonMapper.readValue(json, JsonNode.class));
 		} catch (IOException e) {
 			throw new UncheckedIOException("Stored JSON text is not parseable", e);
-		}
-	}
-
-	private byte[] sha256(String json) {
-		try {
-			return MessageDigest.getInstance(HASH_ALGORITHM)
-					.digest(canonicalize(json).getBytes(StandardCharsets.UTF_8));
-		} catch (NoSuchAlgorithmException e) {
-			throw new IllegalStateException("Every Java platform must provide " + HASH_ALGORITHM, e);
 		}
 	}
 

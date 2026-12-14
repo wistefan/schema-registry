@@ -11,7 +11,7 @@ Micronaut 5 on Java 25 and ships as a small GraalVM native image.
 | API | Spec | Base path |
 |-----|------|-----------|
 | Trusted Schemas Registry v3 (read only, EBSI compatible) | [api/trusted-schemas-registry.yaml](api/trusted-schemas-registry.yaml) | `/trusted-schemas-registry/v3` |
-| Schema management (create/update/delete, no auth) | [api/schema-management.yaml](api/schema-management.yaml) | `/schema` |
+| Schema management (create/update/delete, no auth, see [Securing the management API](#securing-the-management-api)) | [api/schema-management.yaml](api/schema-management.yaml) | `/schema` |
 | Health | – | `/health` |
 
 TSR v3 endpoints:
@@ -35,10 +35,10 @@ Management endpoints:
 | Method and path | Effect |
 |-----------------|--------|
 | `POST /schema` | Creates a schema from `{schema, metadata?[]}`. Returns `201` with `{schemaId, schemaRevisionId, metadataIds}` and the TSR URL in `Location` |
-| `PUT /schema/{schemaId}` | Adds a new revision (same body). Returns `409` if a revision with the same content exists |
-| `DELETE /schema/{schemaId}` | Deletes the schema with all revisions and metadata |
-| `POST /schema/{schemaId}/revisions/{schemaRevisionId}/metadata` | Attaches a metadata document to a revision |
-| `DELETE /schema/{schemaId}/revisions/{schemaRevisionId}/metadata/{metadataId}` | Removes a metadata document |
+| `PUT /schema/{schemaId}` | Adds a new revision (same body as `POST /schema`; `metadata` is attached to the new revision). Returns `200` with `{schemaId, schemaRevisionId, metadataIds}`, or `409` if this schema already has a revision with the same content |
+| `DELETE /schema/{schemaId}` | Deletes the schema with all revisions and metadata. Returns `204`, or `404` if it does not exist |
+| `POST /schema/{schemaId}/revisions/{schemaRevisionId}/metadata` | Attaches the request body (the metadata document itself) to the revision. Returns `201` with `{metadataId}`, or `409` if the revision already has it |
+| `DELETE /schema/{schemaId}/revisions/{schemaRevisionId}/metadata/{metadataId}` | Removes a metadata document. Returns `204`, or `404` if it does not exist |
 
 Example:
 
@@ -59,9 +59,26 @@ document:
 | `schemaId` | `"z"` + base58btc(sha256(JCS(first revision))) |
 | `metadataId` | `"0x"` + hex(sha256(JCS(metadata))) |
 
-JCS serialises numbers as their nearest IEEE 754 double, as EBSI does. The registry stores and returns each document
-exactly as it was sent, numbers included, but documents that only differ beyond double precision (for example
+JCS serialises numbers as their nearest IEEE 754 double, as EBSI does. The registry stores documents as PostgreSQL
+`jsonb`, so a returned document is semantically equal to the one sent but not byte-identical: keys may be reordered,
+whitespace is removed, duplicate keys keep only their last value, and numbers are written in plain notation (`1E-7`
+is returned as `0.0000001`). Number values are kept exactly, beyond double precision too. To check an ID, hash the
+JCS form of the returned document, not its raw bytes. Documents that differ only beyond double precision (for example
 `9007199254740993` and `9007199254740992`) get the same ID and count as the same content.
+
+## Content rules
+
+The management API accepts any JSON object. The `schema` must be a non-empty object; metadata may be empty.
+Requests are rejected with `400` if a document contains:
+
+- a `\u0000` escape or an unpaired UTF-16 surrogate (in a key or a value);
+- a number whose nearest double is infinite (e.g. `1e400`);
+- a number PostgreSQL `numeric` cannot hold (more than 16383 digits after the decimal point, e.g. `1e-20000`);
+- a number with more than 1000 digits when written out in plain notation (e.g. `1E-1000`), because the document
+  could not be read back;
+- the same metadata document twice in one request.
+
+The `detail` of the error names the document and the JSON pointer of the offending value.
 
 ## Configuration
 
@@ -72,10 +89,10 @@ variable: upper-case it and replace `.` and `-` with `_`, e.g. `datasources.defa
 |----------|---------|-------------|
 | `datasources.default.url` | `jdbc:postgresql://localhost:5432/schemaregistry` | JDBC URL of the PostgreSQL database |
 | `datasources.default.username` | `schemaregistry` | Database user |
-| `datasources.default.password` | `schemaregistry` | Database password |
+| `datasources.default.password` | `schemaregistry` | Database password. Override it outside local development |
 | `datasources.default.maximum-pool-size` | `5` | Maximum number of database connections, which also caps concurrent DB work |
 | `datasources.default.minimum-idle` | `1` | Idle connections kept open |
-| `registry.base-url` | unset | Origin of `Location` headers and TSR links, e.g. `https://tsr.example.org`. If unset, the request's host is used, honouring forwarded headers |
+| `registry.base-url` | unset | Origin of `Location` headers and TSR links, e.g. `https://tsr.example.org`. If unset, the request's host is used, honouring forwarded headers, and a warning is logged at startup. Set it in production |
 | `micronaut.server.port` | `8080` | HTTP port |
 | `micronaut.netty.event-loops.default.num-threads` | `2` | Netty event-loop threads, which handle all HTTP I/O |
 | `micronaut.server.netty.parent.threads` | `1` | Netty acceptor threads |
@@ -85,18 +102,35 @@ The database schema is created and migrated by Flyway at startup. Request handle
 number of requests served in parallel is limited by the connection pool rather than by a thread pool.
 
 The native image caps its heap at 64 MB by default (`-R:MaxHeapSize`, set at build time through the
-`native.max-heap-size` Maven property). Pass `-Xmx<size>` to the binary to override it at runtime.
+`native.max-heap-size` Maven property). Pass `-Xmx<size>` as a container argument to override it at runtime, e.g.
+`docker run quay.io/fiware/schema-registry:<tag> -Xmx128m`, or `command: ["-Xmx128m"]` in docker-compose. When the
+heap is exhausted, requests fail with HTTP 500.
+
+## Securing the management API
+
+The management API (`/schema`) has no authentication, and it is served on the same port as the public read API.
+Anyone who can reach it can add revisions to any schema (which changes what `GET /schemas/{schemaId}` returns) or
+delete a schema with its whole history. Do not expose `/schema` to untrusted networks. Put the registry behind a
+reverse proxy or ingress that forwards only `/trusted-schemas-registry/v3` and `/health` to the public, and allows
+`/schema` only from trusted clients.
+
+Also set `registry.base-url` in production. Without it, `Location` headers and list links are built from the
+client-supplied `Host` and `Forwarded`/`X-Forwarded-*` headers, so a shared cache in front of the registry could
+serve links to an origin chosen by another client.
 
 ## Running
 
-With docker-compose, after building an image (see below):
+With docker-compose, after building an image tagged `local` (see [Building](#building)):
 
 ```shell
+mvn package -Dpackaging=docker-native -Dimage.tag=local
 docker compose up
 ```
 
-This starts PostgreSQL and the registry on <http://localhost:8080>. `docker compose up postgres` starts only the
-database, which is what `mvn mn:run` needs to run the service locally.
+This starts PostgreSQL and the registry on <http://localhost:8080>. Both ports are bound to `127.0.0.1` only.
+`docker compose up postgres` starts only the database, which is what `mvn mn:run` needs to run the service locally.
+Compose runs `quay.io/fiware/schema-registry:local` by default. To run another image, set it explicitly, e.g.
+`SCHEMA_REGISTRY_IMAGE=quay.io/fiware/schema-registry:ci docker compose up`.
 
 ## Building
 
@@ -115,8 +149,10 @@ Both images are tagged `quay.io/fiware/schema-registry:<project version>`. Overr
 
 The native image is a mostly-static binary (only glibc is linked dynamically) on `gcr.io/distroless/cc-debian12:nonroot`.
 It is built with the serial GC, `-O2` and `-march=compatibility`, so it runs on any x86-64 CPU.
-`scripts/smoke-test.sh [base-url]` runs a create/read/delete round trip against a running instance. CI runs it
-against the native image (`.github/workflows/native.yaml`).
+`scripts/smoke-test.sh [base-url]` (default `http://localhost:8080`; needs `curl` and `jq`) waits up to
+`HEALTH_TIMEOUT_SECONDS` (default 60) for `/health`, then creates a schema, reads it back through every TSR endpoint
+and deletes it. Do not run it against a registry whose management API you do not own. CI runs it against the native
+image (`.github/workflows/native.yaml`).
 
 ## Memory footprint
 

@@ -233,7 +233,9 @@ components:
   schemas:
     JsonObject:
       type: object
-      description: Free-form JSON document, returned exactly as stored.
+      description: |
+        Free-form JSON document with the content that was registered. Key order, whitespace and number notation may
+        differ from the submitted text; hash its RFC 8785 (JCS) canonical form to check the ID.
     Links:
       type: object
       description: Pagination links. prev and next are clamped to the first and last page.

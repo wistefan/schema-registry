@@ -2,39 +2,32 @@ package org.fiware.iam.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.micronaut.json.JsonMapper;
-import io.micronaut.json.tree.JsonNode;
+import io.micronaut.context.annotation.Property;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
-import java.io.IOException;
 import java.util.HexFormat;
 import java.util.regex.Pattern;
-import org.fiware.iam.PostgresTestBase;
-import org.fiware.iam.exception.InvalidContentException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-@MicronautTest(transactional = false)
-class IdGeneratorIT extends PostgresTestBase {
+// No database: the context only supplies the JsonMapper with the exact number decoder used in production.
+@MicronautTest(startApplication = false, transactional = false)
+@Property(name = "datasources.default.enabled", value = "false")
+class IdGeneratorTest {
 
 	// ID patterns from api/schema-management.yaml.
 	private static final Pattern HEX_ID = Pattern.compile("^0x[0-9a-f]{64}$");
 	private static final Pattern SCHEMA_ID = Pattern.compile("^z[1-9A-HJ-NP-Za-km-z]+$");
-	private static final String DOCUMENT = "test document";
 	private static final String NUMBER_DOCUMENT = "{\"n\":%s}";
 	// 1e300 as Postgres jsonb returns it: a plain integer with 300 zeros.
 	private static final String JSONB_1E300 = "1" + "0".repeat(300);
 
 	@Inject
 	IdGenerator idGenerator;
-
-	@Inject
-	JsonMapper jsonMapper;
 
 	// Expected values computed independently with Python hashlib and a reference base58 encoder.
 	@ParameterizedTest
@@ -106,10 +99,8 @@ class IdGeneratorIT extends PostgresTestBase {
 			"1.50, 1.5",
 			"1e-400, 0"
 	})
-	void canonicalizesAcceptedNumbers(String number, String expected) throws IOException {
-		String json = NUMBER_DOCUMENT.formatted(number);
-		JsonContentValidator.validateObject(parse(json), DOCUMENT);
-		assertEquals(NUMBER_DOCUMENT.formatted(expected), idGenerator.canonicalize(json));
+	void canonicalizesAcceptedNumbers(String number, String expected) {
+		assertEquals(NUMBER_DOCUMENT.formatted(expected), idGenerator.canonicalize(NUMBER_DOCUMENT.formatted(number)));
 	}
 
 	@Test
@@ -117,18 +108,5 @@ class IdGeneratorIT extends PostgresTestBase {
 		assertEquals(idGenerator.revisionId(NUMBER_DOCUMENT.formatted("1e300")),
 				idGenerator.revisionId(NUMBER_DOCUMENT.formatted(JSONB_1E300)));
 		assertEquals(NUMBER_DOCUMENT.formatted("1e+300"), idGenerator.canonicalize(NUMBER_DOCUMENT.formatted(JSONB_1E300)));
-	}
-
-	@ParameterizedTest
-	@ValueSource(strings = {"1e400", "-1e400", "1e-20000", "1E-1000", "-1E-1000", "1.5E-999"})
-	void rejectsNumbersThatCannotBeCanonicalizedOrStored(String number) throws IOException {
-		JsonNode node = parse(NUMBER_DOCUMENT.formatted(number));
-		InvalidContentException e = assertThrows(InvalidContentException.class,
-				() -> JsonContentValidator.validateObject(node, DOCUMENT));
-		assertTrue(e.getMessage().contains("/n"), e.getMessage());
-	}
-
-	private JsonNode parse(String json) throws IOException {
-		return jsonMapper.readValue(json, JsonNode.class);
 	}
 }

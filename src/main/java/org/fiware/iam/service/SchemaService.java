@@ -70,11 +70,13 @@ public class SchemaService {
 	public CreatedRevision create(JsonNode schema, List<JsonNode> metadata) {
 		String schemaText = toSchemaText(schema);
 		List<Document> metadataDocuments = toMetadataDocuments(metadata);
-		String schemaId = idGenerator.schemaId(schemaText);
+		// The schema ID and the first revision ID are two encodings of the same digest.
+		byte[] digest = idGenerator.digest(schemaText);
+		String schemaId = IdGenerator.schemaId(digest);
 		if (schemaRepository.existsById(schemaId)) {
 			throw schemaConflict(schemaId);
 		}
-		Document revision = new Document(idGenerator.revisionId(schemaText), schemaText);
+		Document revision = new Document(IdGenerator.hexId(digest), schemaText);
 		Instant now = now();
 		try {
 			schemaRepository.save(new SchemaEntity(schemaId, now, now));

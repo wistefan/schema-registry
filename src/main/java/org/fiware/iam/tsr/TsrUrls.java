@@ -8,6 +8,8 @@ import io.micronaut.http.context.ServerRequestContext;
 import io.micronaut.http.server.util.HttpHostResolver;
 import java.net.URI;
 import org.fiware.iam.exception.InvalidRequestException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Absolute URLs of TSR resources. The origin is {@code registry.base-url} when set, else the request's host
@@ -23,6 +25,7 @@ public class TsrUrls {
 	private static final String REVISIONS_SEGMENT = "/revisions";
 	private static final String METADATA_SEGMENT = "/metadata";
 	private static final String TRAILING_SLASHES = "/+$";
+	private static final Logger LOGGER = LoggerFactory.getLogger(TsrUrls.class);
 
 	private final String configuredBaseUrl;
 	private final HttpHostResolver hostResolver;
@@ -33,6 +36,10 @@ public class TsrUrls {
 		if (!this.configuredBaseUrl.isEmpty() && !isAbsoluteUri(this.configuredBaseUrl)) {
 			throw new ConfigurationException(
 					"registry.base-url is not an absolute URL: " + this.configuredBaseUrl);
+		}
+		if (this.configuredBaseUrl.isEmpty()) {
+			LOGGER.warn("registry.base-url is not set: links and Location headers follow the client-supplied Host "
+					+ "and forwarded headers. Set it in production.");
 		}
 	}
 

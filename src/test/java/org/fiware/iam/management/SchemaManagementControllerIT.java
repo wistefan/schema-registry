@@ -12,18 +12,12 @@ import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MediaType;
 import io.micronaut.http.MutableHttpRequest;
-import io.micronaut.http.MutableHttpResponse;
-import io.micronaut.http.client.HttpClient;
-import io.micronaut.http.client.annotation.Client;
-import io.micronaut.http.client.exceptions.HttpClientResponseException;
-import io.micronaut.json.JsonMapper;
 import io.micronaut.json.tree.JsonNode;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import java.io.IOException;
-import java.util.List;
 import java.util.stream.Stream;
-import org.fiware.iam.PostgresTestBase;
+import org.fiware.iam.ControllerTestBase;
 import org.fiware.iam.exception.Problem;
 import org.fiware.iam.persistence.SchemaRepository;
 import org.fiware.iam.tsr.TsrUrls;
@@ -35,7 +29,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @MicronautTest(transactional = false)
-class SchemaManagementControllerIT extends PostgresTestBase {
+class SchemaManagementControllerIT extends ControllerTestBase {
 
 	private static final String SCHEMA = "{\"type\":\"object\",\"title\":\"Existing\"}";
 	private static final String OTHER_SCHEMA = "{\"type\":\"object\",\"title\":\"Other\"}";
@@ -57,14 +51,7 @@ class SchemaManagementControllerIT extends PostgresTestBase {
 	private static final String LONG_DECIMAL = "1.234567890123456789012345";
 
 	@Inject
-	@Client("/")
-	HttpClient client;
-
-	@Inject
 	SchemaRepository schemaRepository;
-
-	@Inject
-	JsonMapper jsonMapper;
 
 	private JsonNode existing;
 
@@ -147,15 +134,7 @@ class SchemaManagementControllerIT extends PostgresTestBase {
 	@ParameterizedTest(name = "{0} {1} -> {3}")
 	@MethodSource("errorCases")
 	void errorsAreProblemDetails(HttpMethod method, String path, String body, HttpStatus expected) throws IOException {
-		HttpResponse<String> response = send(method, resolve(path), body);
-
-		assertEquals(expected, response.getStatus(), response.body());
-		assertEquals(MediaType.APPLICATION_JSON_PROBLEM_TYPE, response.getContentType().orElseThrow());
-		Problem problem = jsonMapper.readValue(response.body(), Problem.class);
-		assertEquals(Problem.ABOUT_BLANK, problem.type());
-		assertEquals(expected.getCode(), problem.status());
-		assertEquals(expected.getReason(), problem.title());
-		assertFalse(problem.detail() == null || problem.detail().isBlank());
+		assertProblemDetails(send(method, resolve(path), body), expected);
 	}
 
 	static Stream<Arguments> errorCases() {
@@ -197,29 +176,6 @@ class SchemaManagementControllerIT extends PostgresTestBase {
 						Arguments.of(HttpMethod.POST, METADATA_PATH, document, HttpStatus.BAD_REQUEST)));
 	}
 
-	private HttpResponse<String> send(HttpMethod method, String path, String body) {
-		MutableHttpRequest<String> request = HttpRequest.<String>create(method, path)
-				.contentType(MediaType.APPLICATION_JSON_TYPE);
-		if (body != null) {
-			request.body(body);
-		}
-		return exchange(request);
-	}
-
-	private HttpResponse<String> exchange(HttpRequest<String> request) {
-		try {
-			return client.toBlocking().exchange(request, String.class);
-		} catch (HttpClientResponseException e) {
-			return toStringResponse(e.getResponse());
-		}
-	}
-
-	private static HttpResponse<String> toStringResponse(HttpResponse<?> error) {
-		MutableHttpResponse<String> response = HttpResponse.status(error.getStatus());
-		error.getHeaders().forEachValue(response::header);
-		return response.body(error.getBody(String.class).orElse(null));
-	}
-
 	private String resolve(String path) {
 		return path.replace(SCHEMA_ID, id("schemaId"))
 				.replace(REVISION_ID, id("schemaRevisionId"))
@@ -232,15 +188,5 @@ class SchemaManagementControllerIT extends PostgresTestBase {
 
 	private String firstMetadataId() {
 		return existing.get("metadataIds").get(0).getStringValue();
-	}
-
-	private JsonNode json(HttpResponse<String> response) throws IOException {
-		return jsonMapper.readValue(response.body(), JsonNode.class);
-	}
-
-	private static String schemaRequest(String schema, String... metadata) {
-		return metadata.length == 0
-				? "{\"schema\":" + schema + "}"
-				: "{\"schema\":" + schema + ",\"metadata\":[" + String.join(",", List.of(metadata)) + "]}";
 	}
 }

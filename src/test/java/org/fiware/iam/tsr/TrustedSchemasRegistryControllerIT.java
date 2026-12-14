@@ -1,7 +1,6 @@
 package org.fiware.iam.tsr;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.micronaut.http.HttpHeaders;
@@ -10,12 +9,6 @@ import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.MediaType;
-import io.micronaut.http.MutableHttpRequest;
-import io.micronaut.http.MutableHttpResponse;
-import io.micronaut.http.client.HttpClient;
-import io.micronaut.http.client.annotation.Client;
-import io.micronaut.http.client.exceptions.HttpClientResponseException;
-import io.micronaut.json.JsonMapper;
 import io.micronaut.json.tree.JsonNode;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
@@ -28,8 +21,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Stream;
-import org.fiware.iam.PostgresTestBase;
-import org.fiware.iam.exception.Problem;
+import org.fiware.iam.ControllerTestBase;
 import org.fiware.iam.persistence.SchemaRepository;
 import org.fiware.iam.service.IdGenerator;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,10 +29,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @MicronautTest(transactional = false)
-class TrustedSchemasRegistryControllerIT extends PostgresTestBase {
+class TrustedSchemasRegistryControllerIT extends ControllerTestBase {
 
 	private static final String SCHEMAS = TsrUrls.API_PATH + "/schemas";
 	private static final MediaType APPLICATION_LD_JSON = MediaType.of("application/ld+json");
@@ -59,8 +52,10 @@ class TrustedSchemasRegistryControllerIT extends PostgresTestBase {
 	// Integers a double cannot hold exactly; they must come back as sent.
 	private static final List<String> EXACT_INTEGERS = List.of(
 			"9007199254740993", "9223372036854775807", "-9223372036854775808");
+	// Decimals a double cannot hold exactly (or that jsonb rewrites to plain notation); their values must survive.
+	private static final List<String> EXACT_DECIMALS = List.of("0.1", "123.456", "1E-7", "1.234567890123456789012345");
 	private static final String NUMBERS = "{\"safe\":9007199254740991,\"exact\":[" + String.join(",", EXACT_INTEGERS)
-			+ "],\"huge\":1e300,\"decimals\":[0.1,123.456,1E-7,1.234567890123456789012345]}";
+			+ "],\"huge\":1e300,\"decimals\":[" + String.join(",", EXACT_DECIMALS) + "]}";
 	private static final String FIRST_SCHEMA = "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\","
 			+ "\"title\":\"Precision\",\"type\":\"object\",\"properties\":{\"nested\":{\"type\":\"object\","
 			+ "\"properties\":{\"deep\":{\"const\":{\"z\":[1,{\"a\":2}]}}}}},\"examples\":[" + NUMBERS + "]}";
@@ -76,17 +71,10 @@ class TrustedSchemasRegistryControllerIT extends PostgresTestBase {
 	private static final int DEFAULT_PAGE_SIZE = 10;
 
 	@Inject
-	@Client("/")
-	HttpClient client;
-
-	@Inject
 	SchemaRepository schemaRepository;
 
 	@Inject
 	IdGenerator idGenerator;
-
-	@Inject
-	JsonMapper jsonMapper;
 
 	private String baseUrl;
 	private String schemaId;
@@ -216,7 +204,7 @@ class TrustedSchemasRegistryControllerIT extends PostgresTestBase {
 		String firstRevision = getRaw(resolve(REVISION_PATH));
 		assertEquals(firstRevisionId, hexSha256OfJcs(firstRevision));
 		assertEquals(schemaId, idGenerator.schemaId(firstRevision));
-		assertExactIntegers(json(firstRevision).get("examples").get(0));
+		assertExactNumbers(json(firstRevision).get("examples").get(0));
 
 		String secondRevision = getRaw(resolve(SCHEMA_PATH + "/revisions/" + secondRevisionId));
 		assertEquals(secondRevisionId, hexSha256OfJcs(secondRevision));
@@ -226,22 +214,22 @@ class TrustedSchemasRegistryControllerIT extends PostgresTestBase {
 			String metadata = getRaw(resolve(METADATA_PATH) + "/" + metadataId);
 			assertEquals(metadataId, hexSha256OfJcs(metadata));
 		}
-		assertExactIntegers(json(getRaw(resolve(METADATA_PATH) + "/" + firstRevisionMetadataIds.get(0)))
+		assertExactNumbers(json(getRaw(resolve(METADATA_PATH) + "/" + firstRevisionMetadataIds.get(0)))
 				.get("numbers"));
 	}
 
 	@ParameterizedTest(name = "{0} -> {1}")
 	@MethodSource("errorCases")
 	void errorsAreProblemDetails(String path, HttpStatus expected) throws IOException {
-		HttpResponse<String> response = get(resolve(path), MediaType.APPLICATION_JSON_TYPE);
+		assertProblemDetails(get(resolve(path), MediaType.APPLICATION_JSON_TYPE), expected);
+	}
 
-		assertEquals(expected, response.getStatus(), response.body());
-		assertEquals(MediaType.APPLICATION_JSON_PROBLEM_TYPE, response.getContentType().orElseThrow());
-		Problem problem = jsonMapper.readValue(response.body(), Problem.class);
-		assertEquals(Problem.ABOUT_BLANK, problem.type());
-		assertEquals(expected.getCode(), problem.status());
-		assertEquals(expected.getReason(), problem.title());
-		assertFalse(problem.detail() == null || problem.detail().isBlank());
+	@ParameterizedTest
+	@CsvSource({"page[after], 0", "page[size], 51"})
+	void pagingErrorsNameTheQueryParameter(String parameter, String value) throws IOException {
+		String detail = assertProblemDetails(get(SCHEMAS + "?" + parameter + "=" + value,
+				MediaType.APPLICATION_JSON_TYPE), HttpStatus.BAD_REQUEST).detail();
+		assertTrue(detail.startsWith(parameter + " "), detail);
 	}
 
 	static Stream<Arguments> errorCases() {
@@ -268,12 +256,16 @@ class TrustedSchemasRegistryControllerIT extends PostgresTestBase {
 				Arguments.of(METADATA_PATH + "/" + UNKNOWN_HEX_ID, HttpStatus.NOT_FOUND));
 	}
 
-	private void assertExactIntegers(JsonNode numbers) {
-		JsonNode exact = numbers.get("exact");
-		assertEquals(EXACT_INTEGERS.size(), exact.size());
-		for (int i = 0; i < EXACT_INTEGERS.size(); i++) {
-			BigDecimal actual = new BigDecimal(exact.get(i).getNumberValue().toString());
-			assertEquals(0, new BigDecimal(EXACT_INTEGERS.get(i)).compareTo(actual), actual.toString());
+	private static void assertExactNumbers(JsonNode numbers) {
+		assertExactValues(EXACT_INTEGERS, numbers.get("exact"));
+		assertExactValues(EXACT_DECIMALS, numbers.get("decimals"));
+	}
+
+	private static void assertExactValues(List<String> expected, JsonNode actualValues) {
+		assertEquals(expected.size(), actualValues.size());
+		for (int i = 0; i < expected.size(); i++) {
+			BigDecimal actual = new BigDecimal(actualValues.get(i).getNumberValue().toString());
+			assertEquals(0, new BigDecimal(expected.get(i)).compareTo(actual), actual.toString());
 		}
 	}
 
@@ -305,26 +297,9 @@ class TrustedSchemasRegistryControllerIT extends PostgresTestBase {
 	}
 
 	private HttpResponse<String> send(HttpMethod method, String path, String body, HttpStatus expected) {
-		MutableHttpRequest<String> request = HttpRequest.<String>create(method, path)
-				.contentType(MediaType.APPLICATION_JSON_TYPE)
-				.body(body);
-		HttpResponse<String> response = exchange(request);
+		HttpResponse<String> response = send(method, path, body);
 		assertEquals(expected, response.getStatus(), response.body());
 		return response;
-	}
-
-	private HttpResponse<String> exchange(HttpRequest<String> request) {
-		try {
-			return client.toBlocking().exchange(request, String.class);
-		} catch (HttpClientResponseException e) {
-			return toStringResponse(e.getResponse());
-		}
-	}
-
-	private static HttpResponse<String> toStringResponse(HttpResponse<?> error) {
-		MutableHttpResponse<String> response = HttpResponse.status(error.getStatus());
-		error.getHeaders().forEachValue(response::header);
-		return response.body(error.getBody(String.class).orElse(null));
 	}
 
 	private String absolute(String path) {
@@ -333,14 +308,6 @@ class TrustedSchemasRegistryControllerIT extends PostgresTestBase {
 
 	private String resolve(String path) {
 		return path.replace(SCHEMA_ID, schemaId).replace(REVISION_ID, firstRevisionId);
-	}
-
-	private JsonNode json(HttpResponse<String> response) throws IOException {
-		return json(response.body());
-	}
-
-	private JsonNode json(String body) throws IOException {
-		return jsonMapper.readValue(body, JsonNode.class);
 	}
 
 	private static List<String> strings(JsonNode array) {
@@ -359,11 +326,5 @@ class TrustedSchemasRegistryControllerIT extends PostgresTestBase {
 
 	private static String pageSizeQuery(String value) {
 		return "?page[size]=" + value;
-	}
-
-	private static String schemaRequest(String schema, String... metadata) {
-		return metadata.length == 0
-				? "{\"schema\":" + schema + "}"
-				: "{\"schema\":" + schema + ",\"metadata\":[" + String.join(",", metadata) + "]}";
 	}
 }

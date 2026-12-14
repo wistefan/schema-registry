@@ -1,4 +1,5 @@
 # Postgres matching the defaults in src/main/resources/application.yaml, plus the registry itself.
+# Ports are bound to loopback: the credentials are the development defaults and /schema has no auth.
 # `docker compose up postgres` starts only the database, e.g. for `mvn mn:run`.
 services:
   postgres:
@@ -8,7 +9,7 @@ services:
       POSTGRES_USER: schemaregistry
       POSTGRES_PASSWORD: schemaregistry
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U schemaregistry -d schemaregistry"]
       interval: 5s
@@ -16,13 +17,14 @@ services:
       retries: 10
 
   schema-registry:
-    # Build it first with `mvn package -Dpackaging=docker-native` (or -Dpackaging=docker for the JVM image).
-    image: ${SCHEMA_REGISTRY_IMAGE:-quay.io/fiware/schema-registry:0.0.1-SNAPSHOT}
+    # Build it first with `mvn package -Dpackaging=docker-native -Dimage.tag=local` (or -Dpackaging=docker for the
+    # JVM image), or point SCHEMA_REGISTRY_IMAGE at another image.
+    image: ${SCHEMA_REGISTRY_IMAGE:-quay.io/fiware/schema-registry:local}
     environment:
       DATASOURCES_DEFAULT_URL: jdbc:postgresql://postgres:5432/schemaregistry
       REGISTRY_BASE_URL: http://localhost:8080
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy

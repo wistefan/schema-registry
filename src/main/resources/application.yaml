@@ -1,6 +1,10 @@
 micronaut:
   application:
     name: schema-registry
+  serde:
+    serialization:
+      # Serde's default (NON_EMPTY) would drop required empty arrays such as metadataIds.
+      inclusion: NON_NULL
   server:
     port: 8080
 
@@ -28,3 +32,8 @@ endpoints:
     enabled: true
     sensitive: false
     details-visible: NEVER
+
+registry:
+  # Origin of Location headers and TSR links, e.g. https://tsr.example.org (REGISTRY_BASE_URL).
+  # Unset: the request's host, honouring forwarded headers.
+  # base-url:

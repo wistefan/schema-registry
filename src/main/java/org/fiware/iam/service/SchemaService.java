@@ -9,7 +9,6 @@ import io.micronaut.transaction.annotation.Transactional;
 import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -28,6 +27,7 @@ import org.fiware.iam.persistence.SchemaEntity;
 import org.fiware.iam.persistence.SchemaRepository;
 import org.fiware.iam.persistence.SchemaRevisionEntity;
 import org.fiware.iam.persistence.SchemaRevisionRepository;
+import org.fiware.iam.persistence.SqlStates;
 
 /**
  * Schemas, revisions and metadata with content-hash IDs. Writes on an existing schema lock its row first,
@@ -40,7 +40,7 @@ public class SchemaService {
 	private static final String SCHEMA_DOCUMENT = "schema";
 	private static final String METADATA_DOCUMENT = "metadata";
 	// Postgres unique_violation; only reached when a concurrent insert wins the race past the explicit checks.
-	private static final String UNIQUE_VIOLATION = "23505";
+	private static final Set<String> UNIQUE_VIOLATION = Set.of("23505");
 
 	private final SchemaRepository schemaRepository;
 	private final SchemaRevisionRepository revisionRepository;
@@ -275,12 +275,7 @@ public class SchemaService {
 	}
 
 	private static RuntimeException translateUniqueViolation(DataAccessException e, ConflictException conflict) {
-		for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-			if (cause instanceof SQLException sql && UNIQUE_VIOLATION.equals(sql.getSQLState())) {
-				return conflict;
-			}
-		}
-		return e;
+		return SqlStates.anyIn(e, UNIQUE_VIOLATION) ? conflict : e;
 	}
 
 	private static ConflictException schemaConflict(String schemaId) {

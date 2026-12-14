@@ -1,12 +1,17 @@
 package org.fiware.iam.tsr;
 
+import io.micronaut.context.BeanProvider;
 import io.micronaut.context.annotation.Context;
 import io.micronaut.context.annotation.Value;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.context.ServerRequestContext;
 import io.micronaut.http.server.util.HttpHostResolver;
+import io.micronaut.runtime.server.EmbeddedServer;
+import jakarta.inject.Inject;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.function.IntSupplier;
 import org.fiware.iam.exception.InvalidRequestException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,10 +34,21 @@ public class TsrUrls {
 
 	private final String configuredBaseUrl;
 	private final HttpHostResolver hostResolver;
+	private final int managementPort;
+	private final IntSupplier tsrPort;
 
-	public TsrUrls(@Value("${registry.base-url:}") String configuredBaseUrl, HttpHostResolver hostResolver) {
+	/** The TSR port is read from the server lazily, because it is only known once it is bound. */
+	@Inject
+	public TsrUrls(@Value("${registry.base-url:}") String configuredBaseUrl, HttpHostResolver hostResolver,
+			@Value("${registry.management.port}") int managementPort, BeanProvider<EmbeddedServer> server) {
+		this(configuredBaseUrl, hostResolver, managementPort, () -> server.get().getPort());
+	}
+
+	TsrUrls(String configuredBaseUrl, HttpHostResolver hostResolver, int managementPort, IntSupplier tsrPort) {
 		this.configuredBaseUrl = configuredBaseUrl.strip().replaceFirst(TRAILING_SLASHES, "");
 		this.hostResolver = hostResolver;
+		this.managementPort = managementPort;
+		this.tsrPort = tsrPort;
 		if (!this.configuredBaseUrl.isEmpty() && !isAbsoluteUri(this.configuredBaseUrl)) {
 			throw new ConfigurationException(
 					"registry.base-url is not an absolute URL: " + this.configuredBaseUrl);
@@ -55,7 +71,7 @@ public class TsrUrls {
 		if (!isAbsoluteUri(resolved)) {
 			throw new InvalidRequestException("The request host does not form a valid URL: " + resolved);
 		}
-		return resolved;
+		return onTsrPort(request, URI.create(resolved));
 	}
 
 	/** {@link #baseUrl} of the HTTP request being handled on this thread. */
@@ -97,6 +113,19 @@ public class TsrUrls {
 	/** URL of a metadata document of a schema revision. */
 	public static String metadataUrl(String baseUrl, String schemaId, String revisionId, String metadataId) {
 		return metadataListUrl(baseUrl, schemaId, revisionId) + "/" + metadataId;
+	}
+
+	// A client calling the management listener directly names its port in Host; TSR URLs must name the TSR port.
+	private String onTsrPort(HttpRequest<?> request, URI resolved) {
+		if (resolved.getPort() != managementPort || request.getServerAddress().getPort() != managementPort) {
+			return resolved.toString();
+		}
+		try {
+			return new URI(resolved.getScheme(), resolved.getUserInfo(), resolved.getHost(), tsrPort.getAsInt(),
+					resolved.getPath(), null, null).toString();
+		} catch (URISyntaxException e) {
+			throw new InvalidRequestException("The request host does not form a valid URL: " + resolved);
+		}
 	}
 
 	private static boolean isAbsoluteUri(String url) {

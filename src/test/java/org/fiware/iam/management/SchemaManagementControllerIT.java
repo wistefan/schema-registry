@@ -74,8 +74,24 @@ class SchemaManagementControllerIT extends ControllerTestBase {
 		assertTrue(created.get("schemaRevisionId").getStringValue().startsWith("0x"));
 		assertEquals(0, created.get("metadataIds").size());
 		String location = response.getHeaders().get(HttpHeaders.LOCATION);
-		assertTrue(location.startsWith("http://"), location);
-		assertTrue(location.endsWith(TsrUrls.API_PATH + "/schemas/" + schemaId), location);
+		// The request went to the management port; the Location must name the TSR port.
+		assertEquals(server.getURL() + TsrUrls.API_PATH + "/schemas/" + schemaId, location);
+	}
+
+	@Test
+	void managementApiIsNotServedOnTsrPort() {
+		HttpRequest<String> request = HttpRequest.POST(MANAGEMENT_PATH, schemaRequest(OTHER_SCHEMA))
+				.contentType(MediaType.APPLICATION_JSON_TYPE);
+
+		assertEquals(HttpStatus.NOT_FOUND, exchange(client, request).getStatus());
+		assertEquals(1, schemaRepository.count());
+	}
+
+	@Test
+	void tsrApiIsNotServedOnManagementPort() {
+		HttpRequest<String> request = HttpRequest.GET(TsrUrls.API_PATH + "/schemas");
+
+		assertEquals(HttpStatus.NOT_FOUND, exchange(managementClient, request).getStatus());
 	}
 
 	@Test

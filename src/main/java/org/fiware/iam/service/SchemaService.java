@@ -9,6 +9,7 @@ import io.micronaut.transaction.annotation.Transactional;
 import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -47,14 +48,17 @@ public class SchemaService {
 	private final RevisionMetadataRepository metadataRepository;
 	private final IdGenerator idGenerator;
 	private final JsonMapper jsonMapper;
+	private final Clock clock;
 
 	public SchemaService(SchemaRepository schemaRepository, SchemaRevisionRepository revisionRepository,
-			RevisionMetadataRepository metadataRepository, IdGenerator idGenerator, JsonMapper jsonMapper) {
+			RevisionMetadataRepository metadataRepository, IdGenerator idGenerator, JsonMapper jsonMapper,
+			Clock clock) {
 		this.schemaRepository = schemaRepository;
 		this.revisionRepository = revisionRepository;
 		this.metadataRepository = metadataRepository;
 		this.idGenerator = idGenerator;
 		this.jsonMapper = jsonMapper;
+		this.clock = clock;
 	}
 
 	/** IDs assigned by a write; {@code metadataIds} follow the order of the submitted metadata. */
@@ -272,8 +276,8 @@ public class SchemaService {
 	}
 
 	// Postgres keeps microseconds; truncating keeps in-memory and stored timestamps equal.
-	private static Instant now() {
-		return Instant.now().truncatedTo(ChronoUnit.MICROS);
+	private Instant now() {
+		return clock.instant().truncatedTo(ChronoUnit.MICROS);
 	}
 
 	private static RuntimeException translateUniqueViolation(DataAccessException e, ConflictException conflict) {

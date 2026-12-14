@@ -4,9 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.micronaut.context.annotation.Property;
-import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
-import jakarta.inject.Inject;
 import java.util.HexFormat;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -14,9 +11,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-// No database: the context only supplies the JsonMapper with the exact number decoder used in production.
-@MicronautTest(startApplication = false, transactional = false)
-@Property(name = "datasources.default.enabled", value = "false")
 class IdGeneratorTest {
 
 	// ID patterns from api/schema-management.yaml.
@@ -26,8 +20,7 @@ class IdGeneratorTest {
 	// 1e300 as Postgres jsonb returns it: a plain integer with 300 zeros.
 	private static final String JSONB_1E300 = "1" + "0".repeat(300);
 
-	@Inject
-	IdGenerator idGenerator;
+	private final IdGenerator idGenerator = new IdGenerator();
 
 	// Expected values computed independently with Python hashlib and a reference base58 encoder.
 	@ParameterizedTest

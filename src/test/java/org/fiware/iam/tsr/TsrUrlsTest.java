@@ -18,6 +18,8 @@ class TsrUrlsTest {
 	private static final String REQUEST_HOST = "http://request-host:8080";
 	private static final String NO_BASE_URL = "";
 	private static final String BASE_URL = "https://tsr.example.org";
+	private static final int TSR_PORT = 8080;
+	private static final int MANAGEMENT_PORT = 8081;
 
 	@ParameterizedTest
 	@CsvSource(delimiter = '|', emptyValue = "", value = {
@@ -26,7 +28,7 @@ class TsrUrlsTest {
 			"https://tsr.example.org/     | https://tsr.example.org/trusted-schemas-registry/v3/schemas/zId",
 			"https://example.org/registry | https://example.org/registry/trusted-schemas-registry/v3/schemas/zId"})
 	void schemaUriUsesConfiguredBaseOrRequestHost(String baseUrl, String expected) {
-		TsrUrls urls = new TsrUrls(baseUrl, request -> REQUEST_HOST);
+		TsrUrls urls = new TsrUrls(baseUrl, request -> REQUEST_HOST, MANAGEMENT_PORT, () -> TSR_PORT);
 
 		assertEquals(expected, TsrUrls.schemaUri(urls.baseUrl(HttpRequest.GET("/schema")), "zId").toString());
 	}
@@ -51,14 +53,26 @@ class TsrUrlsTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"https://tsr example.org", "tsr.example.org", "/registry"})
 	void invalidConfiguredBaseUrlIsRejected(String baseUrl) {
-		assertThrows(ConfigurationException.class, () -> new TsrUrls(baseUrl, request -> REQUEST_HOST));
+		assertThrows(ConfigurationException.class, () -> new TsrUrls(baseUrl, request -> REQUEST_HOST, MANAGEMENT_PORT, () -> TSR_PORT));
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"http://a b", "http://host:8080|x", "request-host"})
 	void invalidRequestHostIsRejected(String resolvedHost) {
-		TsrUrls urls = new TsrUrls(NO_BASE_URL, request -> resolvedHost);
+		TsrUrls urls = new TsrUrls(NO_BASE_URL, request -> resolvedHost, MANAGEMENT_PORT, () -> TSR_PORT);
 
 		assertThrows(InvalidRequestException.class, () -> urls.baseUrl(HttpRequest.GET("/schema")));
+	}
+
+	// Only a request received on the management port that names that port in its Host is moved to the TSR port.
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', value = {
+			"http://localhost:8081/schema | http://mgmt-host:8081  | http://mgmt-host:8080",
+			"http://localhost:8081/schema | https://tsr.example.org | https://tsr.example.org",
+			"http://localhost:8080/schema | http://proxy:8081       | http://proxy:8081"})
+	void managementPortIsReplacedByTsrPort(String requestUri, String resolvedHost, String expected) {
+		TsrUrls urls = new TsrUrls(NO_BASE_URL, request -> resolvedHost, MANAGEMENT_PORT, () -> TSR_PORT);
+
+		assertEquals(expected, urls.baseUrl(HttpRequest.GET(requestUri)));
 	}
 }

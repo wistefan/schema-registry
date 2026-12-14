@@ -47,7 +47,7 @@ jobs:
             "${IMAGE}"
 
       - name: Smoke test
-        run: scripts/smoke-test.sh http://localhost:8080
+        run: scripts/smoke-test.sh http://localhost:8080 http://localhost:8081
 
       - name: Report memory footprint
         if: always()

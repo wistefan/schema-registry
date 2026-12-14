@@ -8,11 +8,11 @@ Micronaut 5 on Java 25 and ships as a small GraalVM native image.
 
 ## API
 
-| API | Spec | Base path |
-|-----|------|-----------|
-| Trusted Schemas Registry v3 (read only, EBSI compatible) | [api/trusted-schemas-registry.yaml](api/trusted-schemas-registry.yaml) | `/trusted-schemas-registry/v3` |
-| Schema management (create/update/delete, no auth, see [Securing the management API](#securing-the-management-api)) | [api/schema-management.yaml](api/schema-management.yaml) | `/schema` |
-| Health | – | `/health` |
+| API | Spec | Base path | Port |
+|-----|------|-----------|------|
+| Trusted Schemas Registry v3 (read only, EBSI compatible) | [api/trusted-schemas-registry.yaml](api/trusted-schemas-registry.yaml) | `/trusted-schemas-registry/v3` | `8080` |
+| Schema management (create/update/delete, no auth, see [Securing the management API](#securing-the-management-api)) | [api/schema-management.yaml](api/schema-management.yaml) | `/schema` | `8081` |
+| Health | – | `/health` | `8080` |
 
 TSR v3 endpoints:
 
@@ -43,7 +43,7 @@ Management endpoints:
 Example:
 
 ```shell
-curl -i -X POST localhost:8080/schema -H 'Content-Type: application/json' \
+curl -i -X POST localhost:8081/schema -H 'Content-Type: application/json' \
   -d '{"schema": {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}}'
 curl localhost:8080/trusted-schemas-registry/v3/schemas
 ```
@@ -92,8 +92,9 @@ variable: upper-case it and replace `.` and `-` with `_`, e.g. `datasources.defa
 | `datasources.default.password` | `schemaregistry` | Database password. Override it outside local development |
 | `datasources.default.maximum-pool-size` | `5` | Maximum number of database connections, which also caps concurrent DB work |
 | `datasources.default.minimum-idle` | `1` | Idle connections kept open |
-| `registry.base-url` | unset | Origin of `Location` headers and TSR links, e.g. `https://tsr.example.org`. If unset, the request's host is used, honouring forwarded headers, and a warning is logged at startup. Set it in production |
-| `micronaut.server.port` | `8080` | HTTP port |
+| `registry.base-url` | unset | Origin of `Location` headers and TSR links, e.g. `https://tsr.example.org`. If unset, the request's host is used, honouring forwarded headers (a request to the management port gets links on the TSR port), and a warning is logged at startup. Set it in production |
+| `micronaut.server.port` | `8080` | Port of the TSR read API and `/health` |
+| `registry.management.port` | `8081` | Port of the management API (`/schema`); it is not served on `micronaut.server.port` |
 | `micronaut.netty.event-loops.default.num-threads` | `2` | Netty event-loop threads, which handle all HTTP I/O |
 | `micronaut.server.netty.parent.threads` | `1` | Netty acceptor threads |
 | `micronaut.executors.io.type` / `n-threads` | `fixed` / `4` | Size of Micronaut's I/O executor |
@@ -108,11 +109,11 @@ heap is exhausted, requests fail with HTTP 500.
 
 ## Securing the management API
 
-The management API (`/schema`) has no authentication, and it is served on the same port as the public read API.
-Anyone who can reach it can add revisions to any schema (which changes what `GET /schemas/{schemaId}` returns) or
-delete a schema with its whole history. Do not expose `/schema` to untrusted networks. Put the registry behind a
-reverse proxy or ingress that forwards only `/trusted-schemas-registry/v3` and `/health` to the public, and allows
-`/schema` only from trusted clients.
+The management API (`/schema`) has no authentication. It is served only on its own port, `registry.management.port`
+(default `8081`), and not on the public TSR port. Anyone who can reach the management port can add revisions to any
+schema (which changes what `GET /schemas/{schemaId}` returns) or delete a schema with its whole history. Do not
+expose the management port to untrusted networks: publish only the TSR port through your ingress, and restrict the
+management port, for example with a Kubernetes NetworkPolicy or firewall rule, to trusted clients.
 
 Also set `registry.base-url` in production. Without it, `Location` headers and list links are built from the
 client-supplied `Host` and `Forwarded`/`X-Forwarded-*` headers, so a shared cache in front of the registry could
@@ -127,7 +128,8 @@ mvn package -Dpackaging=docker-native -Dimage.tag=local
 docker compose up
 ```
 
-This starts PostgreSQL and the registry on <http://localhost:8080>. Both ports are bound to `127.0.0.1` only.
+This starts PostgreSQL and the registry, with the TSR API on <http://localhost:8080> and the management API on
+<http://localhost:8081>. All ports are bound to `127.0.0.1` only.
 `docker compose up postgres` starts only the database, which is what `mvn mn:run` needs to run the service locally.
 Compose runs `quay.io/fiware/schema-registry:local` by default. To run another image, set it explicitly, e.g.
 `SCHEMA_REGISTRY_IMAGE=quay.io/fiware/schema-registry:ci docker compose up`.
@@ -149,7 +151,7 @@ Both images are tagged `quay.io/fiware/schema-registry:<project version>`. Overr
 
 The native image is a mostly-static binary (only glibc is linked dynamically) on `gcr.io/distroless/cc-debian12:nonroot`.
 It is built with the serial GC, `-O2` and `-march=compatibility`, so it runs on any x86-64 CPU.
-`scripts/smoke-test.sh [base-url]` (default `http://localhost:8080`; needs `curl` and `jq`) waits up to
+`scripts/smoke-test.sh [base-url] [management-url]` (defaults `http://localhost:8080` and `http://localhost:8081`; needs `curl` and `jq`) waits up to
 `HEALTH_TIMEOUT_SECONDS` (default 60) for `/health`, then creates a schema, reads it back through every TSR endpoint
 and deletes it. Do not run it against a registry whose management API you do not own. CI runs it against the native
 image (`.github/workflows/native.yaml`).

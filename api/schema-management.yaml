@@ -4,6 +4,7 @@ info:
   description: |
     Management API of the schema registry: create, update and delete schemas, their revisions and metadata.
     Created resources are readable through the Trusted Schemas Registry v3 API.
+    Served on its own port (registry.management.port, default 8081), not on the TSR API's port.
   version: 1.0.0
   license:
     name: Apache 2.0

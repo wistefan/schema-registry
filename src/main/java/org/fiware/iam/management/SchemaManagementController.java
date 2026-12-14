@@ -13,8 +13,11 @@ import org.fiware.iam.service.SchemaService;
 import org.fiware.iam.service.SchemaService.CreatedRevision;
 import org.fiware.iam.tsr.TsrUrls;
 
-/** Management API: writes go to {@link SchemaService}; created schemas are located by their TSR URL. */
-@Controller
+/**
+ * Management API: writes go to {@link SchemaService}; created schemas are located by their TSR URL.
+ * Served only on {@code registry.management.port}, apart from the public TSR API.
+ */
+@Controller(port = "${registry.management.port}")
 @ExecuteOn(TaskExecutors.BLOCKING)
 public class SchemaManagementController implements SchemaApi {
 

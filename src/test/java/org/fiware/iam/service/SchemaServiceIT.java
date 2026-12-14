@@ -4,15 +4,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.micronaut.json.JsonMapper;
 import io.micronaut.json.tree.JsonNode;
+import io.micronaut.test.annotation.MockBean;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -31,6 +36,7 @@ import org.fiware.iam.exception.SchemaNotFoundException;
 import org.fiware.iam.persistence.RevisionMetadataRepository;
 import org.fiware.iam.persistence.SchemaEntity;
 import org.fiware.iam.persistence.SchemaRepository;
+import org.fiware.iam.persistence.SchemaRevisionEntity;
 import org.fiware.iam.persistence.SchemaRevisionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,6 +60,9 @@ class SchemaServiceIT extends PostgresTestBase {
 	private static final int FIRST_PAGE = 1;
 	private static final int MAX_PAGE_SIZE = 50;
 	private static final int CONCURRENT_WRITERS = 8;
+	// Nanosecond precision, so the tests also see the truncation to what Postgres stores.
+	private static final Instant CREATED = Instant.parse("2026-01-01T10:00:00.123456789Z");
+	private static final Instant UPDATED = Instant.parse("2026-02-01T10:00:00.987654321Z");
 
 	@Inject
 	SchemaService schemaService;
@@ -70,9 +79,17 @@ class SchemaServiceIT extends PostgresTestBase {
 	@Inject
 	JsonMapper jsonMapper;
 
+	private final SettableClock clock = new SettableClock();
+
+	@MockBean(Clock.class)
+	Clock clock() {
+		return clock;
+	}
+
 	@BeforeEach
 	void cleanDatabase() {
 		schemaRepository.deleteAll();
+		clock.set(CREATED);
 	}
 
 	@Test
@@ -88,6 +105,8 @@ class SchemaServiceIT extends PostgresTestBase {
 						.getContent());
 		assertEquals(json(METADATA_2), schemaService.getMetadata(created.schemaId(), created.revisionId(),
 				created.metadataIds().get(1)));
+		assertEquals(new SchemaEntity(created.schemaId(), micros(CREATED), micros(CREATED)),
+				schemaRepository.findById(created.schemaId()).orElseThrow());
 	}
 
 	@Test
@@ -112,7 +131,7 @@ class SchemaServiceIT extends PostgresTestBase {
 	@Test
 	void addRevisionAppendsAndBecomesLatest() {
 		SchemaService.CreatedRevision first = schemaService.create(json(SCHEMA_A), null);
-		SchemaEntity before = schemaRepository.findById(first.schemaId()).orElseThrow();
+		clock.set(UPDATED);
 
 		SchemaService.CreatedRevision second = schemaService.addRevision(first.schemaId(), json(SCHEMA_B), null);
 
@@ -120,9 +139,12 @@ class SchemaServiceIT extends PostgresTestBase {
 		assertEquals(List.of(first.revisionId(), second.revisionId()),
 				schemaService.listRevisionIds(first.schemaId(), FIRST_PAGE, MAX_PAGE_SIZE).getContent());
 		assertEquals(json(SCHEMA_B), schemaService.getLatestRevision(first.schemaId()));
-		assertEquals(2, revisionRepository.findFirstBySchemaIdOrderByRevisionNumberDesc(first.schemaId())
-				.orElseThrow().revisionNumber());
-		assertTrue(schemaRepository.findById(first.schemaId()).orElseThrow().updatedAt().isAfter(before.updatedAt()));
+		SchemaRevisionEntity latest =
+				revisionRepository.findFirstBySchemaIdOrderByRevisionNumberDesc(first.schemaId()).orElseThrow();
+		assertEquals(2, latest.revisionNumber());
+		assertEquals(micros(UPDATED), latest.createdAt());
+		assertEquals(new SchemaEntity(first.schemaId(), micros(CREATED), micros(UPDATED)),
+				schemaRepository.findById(first.schemaId()).orElseThrow());
 	}
 
 	static Stream<Arguments> duplicateRevisionHistories() {
@@ -280,6 +302,35 @@ class SchemaServiceIT extends PostgresTestBase {
 			return jsonMapper.readValue(text, JsonNode.class);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
+		}
+	}
+
+	private static Instant micros(Instant instant) {
+		return instant.truncatedTo(ChronoUnit.MICROS);
+	}
+
+	/** Clock whose instant the test sets. */
+	private static final class SettableClock extends Clock {
+
+		private volatile Instant instant;
+
+		void set(Instant instant) {
+			this.instant = instant;
+		}
+
+		@Override
+		public Instant instant() {
+			return instant;
+		}
+
+		@Override
+		public ZoneId getZone() {
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone) {
+			throw new UnsupportedOperationException();
 		}
 	}
 }

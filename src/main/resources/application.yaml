@@ -48,6 +48,10 @@ endpoints:
     details-visible: NEVER
 
 registry:
+  management:
+    # Port of the management API (REGISTRY_MANAGEMENT_PORT); the TSR API stays on micronaut.server.port.
+    # Keep it unreachable from untrusted networks: the management API has no authentication.
+    port: 8081
   # Origin of Location headers and TSR links, e.g. https://tsr.example.org (REGISTRY_BASE_URL).
   # Unset: the request's host, honouring forwarded headers.
   # base-url:

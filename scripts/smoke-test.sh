@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Smoke test against a running registry: health, then a create/read/delete round trip.
-# Usage: scripts/smoke-test.sh [base-url]   (default http://localhost:8080). Needs curl and jq.
+# Usage: scripts/smoke-test.sh [base-url] [management-url]
+#   (defaults http://localhost:8080 and http://localhost:8081). Needs curl and jq.
 set -euo pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
+MANAGEMENT_URL="${2:-http://localhost:8081}"
 TSR="${BASE_URL}/trusted-schemas-registry/v3/schemas"
 HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-60}"
 
@@ -43,7 +45,7 @@ schema=$(jq -nc --arg title "smoke-$(date +%s%N)" \
 	'{"$schema":"https://json-schema.org/draft/2020-12/schema",title:$title,type:"object",properties:{id:{type:"string"}}}')
 metadata='{"@context":"https://www.w3.org/ns/credentials/v2","description":"smoke test"}'
 
-created=$(request 201 POST "${BASE_URL}/schema" "$(jq -nc --argjson s "${schema}" --argjson m "${metadata}" '{schema:$s,metadata:[$m]}')")
+created=$(request 201 POST "${MANAGEMENT_URL}/schema" "$(jq -nc --argjson s "${schema}" --argjson m "${metadata}" '{schema:$s,metadata:[$m]}')")
 schema_id=$(jq -r .schemaId <<<"${created}")
 revision_id=$(jq -r .schemaRevisionId <<<"${created}")
 metadata_id=$(jq -r '.metadataIds[0]' <<<"${created}")
@@ -58,7 +60,7 @@ request 200 GET "${TSR}/${schema_id}/revisions/${revision_id}/metadata" \
 	| jq -e --arg id "${metadata_id}" '.items | any(.metadataId == $id)' >/dev/null || fail "metadata not listed"
 assert_json_equal "$(request 200 GET "${TSR}/${schema_id}/revisions/${revision_id}/metadata/${metadata_id}")" "${metadata}" "metadata"
 
-request 204 DELETE "${BASE_URL}/schema/${schema_id}" >/dev/null
+request 204 DELETE "${MANAGEMENT_URL}/schema/${schema_id}" >/dev/null
 request 404 GET "${TSR}/${schema_id}" >/dev/null
 
 echo "Smoke test passed"

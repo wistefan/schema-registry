@@ -25,6 +25,8 @@ services:
       REGISTRY_BASE_URL: http://localhost:8080
     ports:
       - "127.0.0.1:8080:8080"
+      # Management API (registry.management.port)
+      - "127.0.0.1:8081:8081"
     depends_on:
       postgres:
         condition: service_healthy

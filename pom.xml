@@ -35,6 +35,15 @@
         <exec.mainClass>org.fiware.iam.Application</exec.mainClass>
         <swagger-parser.version>2.1.35</swagger-parser.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <!-- Container image; override e.g. with -Dimage.repository=my.registry/schema-registry -Dimage.tag=1.0.0 -->
+        <image.repository>quay.io/fiware/schema-registry</image.repository>
+        <image.tag>${project.version}</image.tag>
+        <!-- docker-native: GraalVM CE builder; a distroless run image makes the plugin build a mostly-static binary -->
+        <micronaut.native-image.base-image>ghcr.io/graalvm/native-image-community:25</micronaut.native-image.base-image>
+        <micronaut.native-image.base-image-run>gcr.io/distroless/cc-debian12:nonroot</micronaut.native-image.base-image-run>
+        <!-- Default heap cap baked into the native binary; override at runtime with -Xmx -->
+        <native.max-heap-size>64m</native.max-heap-size>
     </properties>
 
     <dependencies>
@@ -81,6 +90,12 @@
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <!-- Parses application.yaml; without it the packaged app silently ignores the file -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
             <scope>runtime</scope>
         </dependency>
         <dependency>
@@ -167,6 +182,28 @@
                         </configuration>
                     </execution>
                 </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.graalvm.buildtools</groupId>
+                <artifactId>native-maven-plugin</artifactId>
+                <configuration>
+                    <!-- Also feeds the args file used by -Dpackaging=docker-native; the parent adds no-fallback -->
+                    <buildArgs combine.children="append">
+                        <buildArg>--gc=serial</buildArg>
+                        <buildArg>-O2</buildArg>
+                        <buildArg>-march=compatibility</buildArg>
+                        <buildArg>-R:MaxHeapSize=${native.max-heap-size}</buildArg>
+                    </buildArgs>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>com.google.cloud.tools</groupId>
+                <artifactId>jib-maven-plugin</artifactId>
+                <configuration>
+                    <to>
+                        <image>${image.repository}:${image.tag}</image>
+                    </to>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

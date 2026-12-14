@@ -7,6 +7,20 @@ micronaut:
       inclusion: NON_NULL
   server:
     port: 8080
+    netty:
+      # A single acceptor thread is plenty; the workers share the default event loop below.
+      parent:
+        threads: 1
+  # Small, fixed thread counts keep the idle RSS low; the defaults scale with the host's CPU count.
+  # Database calls run on the blocking executor (virtual threads), so they are capped by the Hikari pool, not here.
+  netty:
+    event-loops:
+      default:
+        num-threads: 2
+  executors:
+    io:
+      type: fixed
+      n-threads: 4
 
 # Every value can be overridden by its environment variable, e.g. DATASOURCES_DEFAULT_URL.
 datasources:

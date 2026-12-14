@@ -1,4 +1,5 @@
-# Local Postgres matching the defaults in src/main/resources/application.yaml.
+# Postgres matching the defaults in src/main/resources/application.yaml, plus the registry itself.
+# `docker compose up postgres` starts only the database, e.g. for `mvn mn:run`.
 services:
   postgres:
     image: postgres:17-alpine
@@ -13,3 +14,15 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  schema-registry:
+    # Build it first with `mvn package -Dpackaging=docker-native` (or -Dpackaging=docker for the JVM image).
+    image: ${SCHEMA_REGISTRY_IMAGE:-quay.io/fiware/schema-registry:0.0.1-SNAPSHOT}
+    environment:
+      DATASOURCES_DEFAULT_URL: jdbc:postgresql://postgres:5432/schemaregistry
+      REGISTRY_BASE_URL: http://localhost:8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy

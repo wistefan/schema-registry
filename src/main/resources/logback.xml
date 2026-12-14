@@ -5,6 +5,10 @@
         </encoder>
     </appender>
 
+    <!-- Native image: Flyway's own scanner can't read resource: URLs and warns, micronaut-flyway still finds the
+         migrations. Set here because Flyway runs before Micronaut applies logger.levels. -->
+    <logger name="org.flywaydb.core.internal.scanner.classpath.ClassPathScanner" level="ERROR"/>
+
     <root level="info">
         <appender-ref ref="STDOUT"/>
     </root>

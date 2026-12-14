@@ -33,6 +33,7 @@
         <micronaut.aot.enabled>true</micronaut.aot.enabled>
         <micronaut.aot.packageName>org.fiware.iam.aot.generated</micronaut.aot.packageName>
         <exec.mainClass>org.fiware.iam.Application</exec.mainClass>
+        <swagger-parser.version>2.1.35</swagger-parser.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
@@ -45,6 +46,11 @@
         <dependency>
             <groupId>io.micronaut.serde</groupId>
             <artifactId>micronaut-serde-jackson</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.micronaut.validation</groupId>
+            <artifactId>micronaut-validation</artifactId>
             <scope>compile</scope>
         </dependency>
         <dependency>
@@ -68,6 +74,17 @@
             <artifactId>micronaut-http-client</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-params</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.swagger.parser.v3</groupId>
+            <artifactId>swagger-parser</artifactId>
+            <version>${swagger-parser.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -75,12 +92,63 @@
             <plugin>
                 <groupId>io.micronaut.maven</groupId>
                 <artifactId>micronaut-maven-plugin</artifactId>
+                <configuration>
+                    <outputKinds>apis,models</outputKinds>
+                    <useReactive>false</useReactive>
+                    <useOptional>false</useOptional>
+                    <useBeanValidation>true</useBeanValidation>
+                    <lombok>false</lombok>
+                    <serializationFramework>MICRONAUT_SERDE_JACKSON</serializationFramework>
+                    <typeMapping>
+                        <object>JsonNode</object>
+                    </typeMapping>
+                    <importMapping>
+                        <JsonNode>io.micronaut.json.tree.JsonNode</JsonNode>
+                    </importMapping>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>generate-tsr-api</id>
+                        <goals>
+                            <goal>generate-openapi-server</goal>
+                        </goals>
+                        <configuration>
+                            <enabled>true</enabled>
+                            <definitionFile>${project.basedir}/api/trusted-schemas-registry.yaml</definitionFile>
+                            <apiPackageName>org.fiware.iam.tsr.api</apiPackageName>
+                            <modelPackageName>org.fiware.iam.tsr.model</modelPackageName>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>generate-management-api</id>
+                        <goals>
+                            <goal>generate-openapi-server</goal>
+                        </goals>
+                        <configuration>
+                            <enabled>true</enabled>
+                            <definitionFile>${project.basedir}/api/schema-management.yaml</definitionFile>
+                            <apiPackageName>org.fiware.iam.management.api</apiPackageName>
+                            <modelPackageName>org.fiware.iam.management.model</modelPackageName>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
+                        <path>
+                            <groupId>io.micronaut.validation</groupId>
+                            <artifactId>micronaut-validation-processor</artifactId>
+                            <version>${micronaut.validation.version}</version>
+                            <exclusions>
+                                <exclusion>
+                                    <groupId>io.micronaut</groupId>
+                                    <artifactId>micronaut-inject</artifactId>
+                                </exclusion>
+                            </exclusions>
+                        </path>
                         <path>
                             <groupId>io.micronaut.serde</groupId>
                             <artifactId>micronaut-serde-processor</artifactId>

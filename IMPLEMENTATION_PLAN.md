@@ -49,7 +49,8 @@ Acceptance: `mvn clean verify` passes on JDK 25. The AGENTS.md build commands wo
 
 ### Step 2: OpenAPI specs and code generation
 Write the API contracts and generate server interfaces and models from them.
-- `api/trusted-schemas-registry.yaml` (OpenAPI 3.0.3, server path `/trusted-schemas-registry/v3`):
+- `api/trusted-schemas-registry.yaml` (OpenAPI 3.0.3, paths prefixed with `/trusted-schemas-registry/v3`; the
+  generated `@Controller` ignores the server URL, so the prefix is part of each path):
   - The six GET operations listed in the Overview, with operationIds `getSchemas`, `getSchema`,
     `getSchemaRevisions`, `getSchemaRevision`, `getSchemaRevisionMetadataList`, `getSchemaRevisionMetadata`.
   - Query parameters `page[after]` (integer ≥ 1, default 1) and `page[size]` (integer 1–50, default 10) on the

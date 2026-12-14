@@ -7,7 +7,7 @@ on:
   pull_request:
 
 env:
-  IMAGE_REPOSITORY: quay.io/fiware/schema-registry
+  IMAGE_REPOSITORY: quay.io/seamware/schema-registry
   IMAGE_TAG: ci
 
 jobs:

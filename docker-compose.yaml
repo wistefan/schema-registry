@@ -19,7 +19,7 @@ services:
   schema-registry:
     # Build it first with `mvn package -Dpackaging=docker-native -Dimage.tag=local` (or -Dpackaging=docker for the
     # JVM image), or point SCHEMA_REGISTRY_IMAGE at another image.
-    image: ${SCHEMA_REGISTRY_IMAGE:-quay.io/fiware/schema-registry:local}
+    image: ${SCHEMA_REGISTRY_IMAGE:-quay.io/seamware/schema-registry:local}
     environment:
       DATASOURCES_DEFAULT_URL: jdbc:postgresql://postgres:5432/schemaregistry
       REGISTRY_BASE_URL: http://localhost:8080

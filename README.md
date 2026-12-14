@@ -109,7 +109,7 @@ number of requests served in parallel is limited by the connection pool rather t
 
 The native image caps its heap at 64 MB by default (`-R:MaxHeapSize`, set at build time through the
 `native.max-heap-size` Maven property). Pass `-Xmx<size>` as a container argument to override it at runtime, e.g.
-`docker run quay.io/fiware/schema-registry:<tag> -Xmx128m`, or `command: ["-Xmx128m"]` in docker-compose. When the
+`docker run quay.io/seamware/schema-registry:<tag> -Xmx128m`, or `command: ["-Xmx128m"]` in docker-compose. When the
 heap is exhausted, requests fail with HTTP 500.
 
 ## Securing the management API
@@ -139,8 +139,8 @@ docker compose up
 This starts PostgreSQL and the registry, with the TSR API on <http://localhost:8080> and the management API on
 <http://localhost:8081>. All ports are bound to `127.0.0.1` only.
 `docker compose up postgres` starts only the database, which is what `mvn mn:run` needs to run the service locally.
-Compose runs `quay.io/fiware/schema-registry:local` by default. To run another image, set it explicitly, e.g.
-`SCHEMA_REGISTRY_IMAGE=quay.io/fiware/schema-registry:ci docker compose up`.
+Compose runs `quay.io/seamware/schema-registry:local` by default. To run another image, set it explicitly, e.g.
+`SCHEMA_REGISTRY_IMAGE=quay.io/seamware/schema-registry:ci docker compose up`.
 
 ## Building
 
@@ -154,7 +154,7 @@ mvn package -Dpackaging=docker-native     # native image, built inside a GraalVM
 mvn package -Dpackaging=native-image      # native binary for the host, needs a local GraalVM 25
 ```
 
-Both images are tagged `quay.io/fiware/schema-registry:<project version>`. Override the tag with
+Both images are tagged `quay.io/seamware/schema-registry:<project version>`. Override the tag with
 `-Dimage.repository=...` and `-Dimage.tag=...`.
 
 The native image is a mostly-static binary (only glibc is linked dynamically) on `gcr.io/distroless/cc-debian12:nonroot`.
@@ -171,12 +171,12 @@ of the labels `major`, `minor` or `patch`. The next version is derived from it w
 [FIWARE semver workflow](https://github.com/FIWARE/github-workflows):
 
 - On every push to a pull request, `.github/workflows/pre-release.yaml` pushes the native image
-  `quay.io/fiware/schema-registry:X.Y.Z-PRE-<pull request number>` and publishes a GitHub pre-release of that name.
-- On every merge to `main`, `.github/workflows/release.yaml` pushes `quay.io/fiware/schema-registry:X.Y.Z` and
+  `quay.io/seamware/schema-registry:X.Y.Z-PRE-<pull request number>` and publishes a GitHub pre-release of that name.
+- On every merge to `main`, `.github/workflows/release.yaml` pushes `quay.io/seamware/schema-registry:X.Y.Z` and
   publishes the GitHub release `X.Y.Z`.
 
 Both need the repository secrets `QUAY_USERNAME` and `QUAY_PASSWORD`. The repository variables `REGISTRY` (default
-`quay.io`) and `REPOSITORY` (default `fiware`) change where the image is pushed.
+`quay.io`) and `REPOSITORY` (default `seamware`) change where the image is pushed.
 
 ## Memory footprint
 

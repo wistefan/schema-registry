@@ -12,7 +12,7 @@ on:
 
 env:
   REGISTRY: ${{ vars.REGISTRY || 'quay.io' }}
-  REPOSITORY: ${{ vars.REPOSITORY || 'fiware' }}
+  REPOSITORY: ${{ vars.REPOSITORY || 'seamware' }}
   IMAGE_NAME: schema-registry
 
 jobs:

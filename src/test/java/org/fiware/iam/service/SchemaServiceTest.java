@@ -12,6 +12,7 @@ import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -261,6 +262,17 @@ class SchemaServiceTest extends PostgresTestBase {
 
 		assertEquals(BIG_INTEGER, stored.get("big").getNumberValue().toString());
 		assertEquals(LONG_DECIMAL, stored.get("decimal").getNumberValue().toString());
+	}
+
+	// Largest digit counts jsonb's plain notation may print and the stored document still parses.
+	@ParameterizedTest
+	@ValueSource(strings = {"1E-999", "-1E-999", "1.5E-998"})
+	void numbersAtTheStoredDigitLimitReadBack(String number) {
+		String schemaId = schemaService.create(json("{\"n\":%s}".formatted(number)), null).schemaId();
+
+		BigDecimal stored = (BigDecimal) schemaService.getLatestRevision(schemaId).get("n").getNumberValue();
+
+		assertEquals(0, new BigDecimal(number).compareTo(stored));
 	}
 
 	private JsonNode json(String text) {

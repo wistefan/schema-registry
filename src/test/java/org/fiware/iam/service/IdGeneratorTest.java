@@ -120,7 +120,7 @@ class IdGeneratorTest extends PostgresTestBase {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"1e400", "-1e400", "1e-20000"})
+	@ValueSource(strings = {"1e400", "-1e400", "1e-20000", "1E-1000", "-1E-1000", "1.5E-999"})
 	void rejectsNumbersThatCannotBeCanonicalizedOrStored(String number) throws IOException {
 		JsonNode node = parse(NUMBER_DOCUMENT.formatted(number));
 		InvalidContentException e = assertThrows(InvalidContentException.class,

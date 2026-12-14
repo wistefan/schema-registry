@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Map;
 import org.fiware.iam.exception.InvalidContentException;
+import tools.jackson.core.StreamReadConstraints;
 
 /**
  * Rejects JSON that could not be hashed or stored exactly as sent, before anything reaches JCS or Postgres jsonb.
@@ -15,6 +16,11 @@ public final class JsonContentValidator {
 	// Postgres numeric limits (NUMERIC_DSCALE_MAX and weight limit); jsonb raises 22003 beyond them.
 	static final int MAX_DIGITS_AFTER_POINT = 16383;
 	static final int MAX_DIGITS_BEFORE_POINT = 131072;
+	// jsonb returns numbers in plain notation (1E-1500 comes back as 0.000...1), and the mapper reading stored
+	// content rejects number tokens with more digits than this, which would make the stored document unreadable.
+	static final int MAX_STORED_NUMBER_DIGITS = StreamReadConstraints.DEFAULT_MAX_NUM_LEN;
+	// numeric_out always writes at least one integer digit ("0.5", "0").
+	private static final int MIN_INTEGER_DIGITS = 1;
 	private static final char NUL = '\u0000';
 	private static final String ROOT_POINTER = "";
 
@@ -82,10 +88,22 @@ public final class JsonContentValidator {
 			throw invalid(document, pointer,
 					"number %s exceeds the PostgreSQL numeric range".formatted(exact));
 		}
+		int storedDigits = storedDigits(exact);
+		if (storedDigits > MAX_STORED_NUMBER_DIGITS) {
+			throw invalid(document, pointer,
+					"number %s has %d digits in the plain notation PostgreSQL returns, more than %d"
+							.formatted(exact, storedDigits, MAX_STORED_NUMBER_DIGITS));
+		}
 		if (!Double.isFinite(JsonCanonicalizer.toDouble(number))) {
 			throw invalid(document, pointer,
 					"number %s is out of the IEEE-754 double range required for canonicalization".formatted(exact));
 		}
+	}
+
+	/** Digit count of the value as jsonb prints it, counted like the JSON parser does (no sign or point). */
+	private static int storedDigits(BigDecimal exact) {
+		int integerDigits = exact.signum() == 0 ? MIN_INTEGER_DIGITS : exact.precision() - exact.scale();
+		return Math.max(MIN_INTEGER_DIGITS, integerDigits) + Math.max(0, exact.scale());
 	}
 
 	/** Exact value of a tree number; {@code null} for non-finite floating point values. */

@@ -44,6 +44,7 @@ class SchemaManagementControllerIT extends PostgresTestBase {
 	private static final String UNKNOWN_SCHEMA_ID = "zUnknown";
 	private static final String UNKNOWN_HEX_ID = "0x" + "0".repeat(64);
 	private static final String INVALID_ID = "not-an-id";
+	private static final String MALFORMED_HOST = "bad host";
 
 	// Placeholders in error-matrix paths, replaced by the IDs of the schema created before each test.
 	private static final String SCHEMA_ID = "{schemaId}";
@@ -88,6 +89,20 @@ class SchemaManagementControllerIT extends PostgresTestBase {
 		String location = response.getHeaders().get(HttpHeaders.LOCATION);
 		assertTrue(location.startsWith("http://"), location);
 		assertTrue(location.endsWith(TsrUrls.API_PATH + "/schemas/" + schemaId), location);
+	}
+
+	@Test
+	void createWithMalformedHostIsRejectedBeforeStoring() throws IOException {
+		MutableHttpRequest<String> request = HttpRequest.POST("/schema", schemaRequest(OTHER_SCHEMA))
+				.contentType(MediaType.APPLICATION_JSON_TYPE)
+				.header(HttpHeaders.HOST, MALFORMED_HOST);
+
+		HttpResponse<String> response = exchange(request);
+
+		assertEquals(HttpStatus.BAD_REQUEST, response.getStatus());
+		String detail = jsonMapper.readValue(response.body(), Problem.class).detail();
+		assertTrue(detail.contains(MALFORMED_HOST), detail);
+		assertEquals(1, schemaRepository.count());
 	}
 
 	@Test
@@ -188,6 +203,10 @@ class SchemaManagementControllerIT extends PostgresTestBase {
 		if (body != null) {
 			request.body(body);
 		}
+		return exchange(request);
+	}
+
+	private HttpResponse<String> exchange(HttpRequest<String> request) {
 		try {
 			return client.toBlocking().exchange(request, String.class);
 		} catch (HttpClientResponseException e) {

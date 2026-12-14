@@ -4,6 +4,7 @@ import io.micronaut.context.annotation.Context;
 import io.micronaut.context.annotation.Value;
 import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.http.HttpRequest;
+import io.micronaut.http.context.ServerRequestContext;
 import io.micronaut.http.server.util.HttpHostResolver;
 import java.net.URI;
 import org.fiware.iam.exception.InvalidRequestException;
@@ -18,7 +19,9 @@ public class TsrUrls {
 
 	/** Path prefix of the EBSI TSR v3 API. */
 	public static final String API_PATH = "/trusted-schemas-registry/v3";
-	private static final String SCHEMAS_PATH = API_PATH + "/schemas/";
+	private static final String SCHEMAS_PATH = API_PATH + "/schemas";
+	private static final String REVISIONS_SEGMENT = "/revisions";
+	private static final String METADATA_SEGMENT = "/metadata";
 	private static final String TRAILING_SLASHES = "/+$";
 
 	private final String configuredBaseUrl;
@@ -48,9 +51,45 @@ public class TsrUrls {
 		return resolved;
 	}
 
+	/** {@link #baseUrl} of the HTTP request being handled on this thread. */
+	public String currentBaseUrl() {
+		return baseUrl(ServerRequestContext.currentRequest()
+				.orElseThrow(() -> new IllegalStateException("No current HTTP request.")));
+	}
+
 	/** URI of a schema in the TSR read API, below a base URL obtained from {@link #baseUrl}. */
 	public static URI schemaUri(String baseUrl, String schemaId) {
-		return URI.create(baseUrl + SCHEMAS_PATH + schemaId);
+		return URI.create(schemaUrl(baseUrl, schemaId));
+	}
+
+	/** URL of the schema collection. */
+	public static String schemasUrl(String baseUrl) {
+		return baseUrl + SCHEMAS_PATH;
+	}
+
+	/** URL of a schema, i.e. of its latest revision. */
+	public static String schemaUrl(String baseUrl, String schemaId) {
+		return schemasUrl(baseUrl) + "/" + schemaId;
+	}
+
+	/** URL of the revision collection of a schema. */
+	public static String revisionsUrl(String baseUrl, String schemaId) {
+		return schemaUrl(baseUrl, schemaId) + REVISIONS_SEGMENT;
+	}
+
+	/** URL of a schema revision. */
+	public static String revisionUrl(String baseUrl, String schemaId, String revisionId) {
+		return revisionsUrl(baseUrl, schemaId) + "/" + revisionId;
+	}
+
+	/** URL of the metadata collection of a schema revision. */
+	public static String metadataListUrl(String baseUrl, String schemaId, String revisionId) {
+		return revisionUrl(baseUrl, schemaId, revisionId) + METADATA_SEGMENT;
+	}
+
+	/** URL of a metadata document of a schema revision. */
+	public static String metadataUrl(String baseUrl, String schemaId, String revisionId, String metadataId) {
+		return metadataListUrl(baseUrl, schemaId, revisionId) + "/" + metadataId;
 	}
 
 	private static boolean isAbsoluteUri(String url) {

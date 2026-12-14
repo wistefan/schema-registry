@@ -1,9 +1,7 @@
 package org.fiware.iam.management;
 
-import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.Controller;
-import io.micronaut.http.context.ServerRequestContext;
 import io.micronaut.json.tree.JsonNode;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.scheduling.annotation.ExecuteOn;
@@ -30,10 +28,8 @@ public class SchemaManagementController implements SchemaApi {
 
 	@Override
 	public HttpResponse<SchemaCreated> createSchema(SchemaRequest schemaRequest) {
-		HttpRequest<?> request = ServerRequestContext.currentRequest()
-				.orElseThrow(() -> new IllegalStateException("No current HTTP request."));
 		// Resolved before the write, so a bad host is rejected instead of failing the response of a committed create.
-		String baseUrl = tsrUrls.baseUrl(request);
+		String baseUrl = tsrUrls.currentBaseUrl();
 		CreatedRevision created = schemaService.create(schemaRequest.getSchema(), schemaRequest.getMetadata());
 		return HttpResponse.created(toSchemaCreated(created), TsrUrls.schemaUri(baseUrl, created.schemaId()));
 	}

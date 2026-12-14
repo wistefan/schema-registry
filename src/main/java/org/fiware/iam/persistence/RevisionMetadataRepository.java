@@ -14,7 +14,9 @@ public interface RevisionMetadataRepository extends CrudRepository<RevisionMetad
 	/** Pass {@link PageRequests#METADATA_ORDER} as sort for stable paging. */
 	Page<RevisionMetadataEntity> findByRevisionPk(Long revisionPk, Pageable pageable);
 
+	/** Scoped to the revision, because metadata IDs are content hashes unique only per revision. */
 	Optional<RevisionMetadataEntity> findByRevisionPkAndMetadataId(Long revisionPk, String metadataId);
 
+	/** Duplicate-metadata check within one revision. */
 	boolean existsByRevisionPkAndMetadataId(Long revisionPk, String metadataId);
 }

@@ -11,6 +11,7 @@ import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import io.micronaut.transaction.TransactionOperations;
 import jakarta.inject.Inject;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -18,6 +19,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -38,6 +40,11 @@ class RepositoryTest extends PostgresTestBase {
 	// Written in jsonb output form (normalised whitespace and key order) so round trips compare equal.
 	private static final String CONTENT = "{\"type\": \"object\", \"title\": \"Test\"}";
 	private static final String JSON_OBJECT_TYPE = "object";
+	// Postgres lock_not_available, raised by NOWAIT when another transaction holds the row lock.
+	private static final String LOCK_NOT_AVAILABLE = "55P03";
+	private static final String DATASOURCE_URL = "datasources.default.url";
+	private static final String DATASOURCE_USERNAME = "datasources.default.username";
+	private static final String DATASOURCE_PASSWORD = "datasources.default.password";
 	private static final int PAGE_SIZE = 3;
 	// More rows than fit on one page, with a partial last page.
 	private static final int ROW_COUNT = PAGE_SIZE * 2 + 1;
@@ -158,9 +165,12 @@ class RepositoryTest extends PostgresTestBase {
 	void locksSchemaForUpdate() {
 		schemaRepository.save(new SchemaEntity(SCHEMA_ID, NOW, NOW));
 
-		boolean found = transactions.executeWrite(status -> schemaRepository.findByIdForUpdate(SCHEMA_ID).isPresent());
+		SQLException competing = transactions.executeWrite(status -> {
+			assertTrue(schemaRepository.findByIdForUpdate(SCHEMA_ID).isPresent());
+			return assertThrows(SQLException.class, this::lockSchemaFromSecondConnection);
+		});
 
-		assertTrue(found);
+		assertEquals(LOCK_NOT_AVAILABLE, competing.getSQLState());
 	}
 
 	static Stream<Arguments> pagedFinders() {
@@ -230,6 +240,20 @@ class RepositoryTest extends PostgresTestBase {
 
 	private RevisionMetadataEntity saveMetadata(Long revisionPk, String metadataId) {
 		return metadataRepository.save(new RevisionMetadataEntity(null, metadataId, revisionPk, CONTENT, NOW));
+	}
+
+	// Bypasses the Micronaut DataSource, which would hand back the caller's transactional connection.
+	private void lockSchemaFromSecondConnection() throws SQLException {
+		Map<String, String> properties = getProperties();
+		try (Connection connection = DriverManager.getConnection(
+						properties.get(DATASOURCE_URL),
+						properties.get(DATASOURCE_USERNAME),
+						properties.get(DATASOURCE_PASSWORD));
+				PreparedStatement statement =
+						connection.prepareStatement("SELECT 1 FROM schema WHERE id = ? FOR UPDATE NOWAIT")) {
+			statement.setString(1, SCHEMA_ID);
+			statement.executeQuery().close();
+		}
 	}
 
 	private String jsonbTypeOf(String table, Long pk) {

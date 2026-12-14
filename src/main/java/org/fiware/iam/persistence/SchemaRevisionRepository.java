@@ -17,7 +17,9 @@ public interface SchemaRevisionRepository extends CrudRepository<SchemaRevisionE
 	/** The revision with the highest revision number. */
 	Optional<SchemaRevisionEntity> findFirstBySchemaIdOrderByRevisionNumberDesc(String schemaId);
 
+	/** Scoped to the schema, because revision IDs are content hashes unique only per schema. */
 	Optional<SchemaRevisionEntity> findBySchemaIdAndRevisionId(String schemaId, String revisionId);
 
+	/** Duplicate-revision check within one schema. */
 	boolean existsBySchemaIdAndRevisionId(String schemaId, String revisionId);
 }

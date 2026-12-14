@@ -1,0 +1,369 @@
+openapi: 3.0.3
+info:
+  title: Trusted Schemas Registry API
+  description: |
+    Read API of the EBSI Trusted Schemas Registry (TSR) v3.
+    Lists schemas, their revisions and revision metadata, and returns the raw JSON documents.
+    Blockchain-only endpoints (contract details, ABI) are out of scope.
+    Paths carry the full `/trusted-schemas-registry/v3` prefix because the generated controllers ignore the server URL.
+  version: 3.0.0
+  license:
+    name: Apache 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+servers:
+  - url: /
+tags:
+  - name: schemas
+    description: Trusted schemas, their revisions and revision metadata.
+paths:
+  /trusted-schemas-registry/v3/schemas:
+    get:
+      tags:
+        - schemas
+      operationId: getSchemas
+      summary: List schemas
+      description: Returns a paginated list of schema IDs.
+      parameters:
+        - $ref: '#/components/parameters/PageAfter'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paginated list of schemas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchemaList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /trusted-schemas-registry/v3/schemas/{schemaId}:
+    get:
+      tags:
+        - schemas
+      operationId: getSchema
+      summary: Get schema
+      description: Returns the raw JSON schema of the latest revision.
+      parameters:
+        - $ref: '#/components/parameters/SchemaId'
+      responses:
+        '200':
+          description: Raw JSON schema of the latest revision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonObject'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /trusted-schemas-registry/v3/schemas/{schemaId}/revisions:
+    get:
+      tags:
+        - schemas
+      operationId: getSchemaRevisions
+      summary: List schema revisions
+      description: Returns a paginated list of the revisions of a schema, oldest first.
+      parameters:
+        - $ref: '#/components/parameters/SchemaId'
+        - $ref: '#/components/parameters/PageAfter'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paginated list of revisions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevisionList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /trusted-schemas-registry/v3/schemas/{schemaId}/revisions/{schemaRevisionId}:
+    get:
+      tags:
+        - schemas
+      operationId: getSchemaRevision
+      summary: Get schema revision
+      description: Returns the raw JSON schema of the given revision.
+      parameters:
+        - $ref: '#/components/parameters/SchemaId'
+        - $ref: '#/components/parameters/SchemaRevisionId'
+      responses:
+        '200':
+          description: Raw JSON schema of the revision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonObject'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /trusted-schemas-registry/v3/schemas/{schemaId}/revisions/{schemaRevisionId}/metadata:
+    get:
+      tags:
+        - schemas
+      operationId: getSchemaRevisionMetadataList
+      summary: List schema revision metadata
+      description: Returns a paginated list of the metadata attached to a schema revision.
+      parameters:
+        - $ref: '#/components/parameters/SchemaId'
+        - $ref: '#/components/parameters/SchemaRevisionId'
+        - $ref: '#/components/parameters/PageAfter'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paginated list of metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetadataList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /trusted-schemas-registry/v3/schemas/{schemaId}/revisions/{schemaRevisionId}/metadata/{metadataId}:
+    get:
+      tags:
+        - schemas
+      operationId: getSchemaRevisionMetadata
+      summary: Get schema revision metadata
+      description: Returns the raw JSON metadata document.
+      parameters:
+        - $ref: '#/components/parameters/SchemaId'
+        - $ref: '#/components/parameters/SchemaRevisionId'
+        - $ref: '#/components/parameters/MetadataId'
+      responses:
+        '200':
+          description: Raw JSON metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonObject'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+components:
+  parameters:
+    SchemaId:
+      name: schemaId
+      in: path
+      required: true
+      description: Schema ID, "z" followed by the base58btc-encoded SHA-256 of the first revision.
+      schema:
+        type: string
+        pattern: '^z[1-9A-HJ-NP-Za-km-z]+$'
+      example: z3MvGcVxzRzzpKF1hd2DcGHQVgQf8WE6qMtqLYhYLdzpR
+    SchemaRevisionId:
+      name: schemaRevisionId
+      in: path
+      required: true
+      description: Schema revision ID, "0x" followed by the hex-encoded SHA-256 of the canonicalised schema.
+      schema:
+        type: string
+        pattern: '^0x[0-9a-f]{64}$'
+      example: '0x23039e6356ea6b703ce672e7cfac0b42765b150f63df78e2bd18ae785787f6a2'
+    MetadataId:
+      name: metadataId
+      in: path
+      required: true
+      description: Metadata ID, "0x" followed by the hex-encoded SHA-256 of the canonicalised metadata.
+      schema:
+        type: string
+        pattern: '^0x[0-9a-f]{64}$'
+      example: '0x7c1f6c2e3a0b1d5e9f8a4b6c2d0e1f3a5b7c9d1e3f5a7b9c1d3e5f7a9b1c3d5e'
+    PageAfter:
+      name: page[after]
+      in: query
+      required: false
+      description: 1-based number of the page to return.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        default: 1
+    PageSize:
+      name: page[size]
+      in: query
+      required: false
+      description: Number of items per page.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 50
+        default: 10
+  responses:
+    BadRequest:
+      description: Invalid request parameters.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NotFound:
+      description: The requested resource does not exist.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    InternalServerError:
+      description: Unexpected server error.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    JsonObject:
+      type: object
+      description: Free-form JSON document, returned exactly as stored.
+    Links:
+      type: object
+      description: Pagination links. prev and next are clamped to the first and last page.
+      required:
+        - first
+        - prev
+        - next
+        - last
+      properties:
+        first:
+          type: string
+        prev:
+          type: string
+        next:
+          type: string
+        last:
+          type: string
+    SchemaListItem:
+      type: object
+      required:
+        - schemaId
+        - href
+      properties:
+        schemaId:
+          type: string
+          example: z3MvGcVxzRzzpKF1hd2DcGHQVgQf8WE6qMtqLYhYLdzpR
+        href:
+          type: string
+    SchemaList:
+      type: object
+      required:
+        - self
+        - items
+        - total
+        - pageSize
+        - links
+      properties:
+        self:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SchemaListItem'
+        total:
+          type: integer
+          format: int64
+        pageSize:
+          type: integer
+          format: int32
+        links:
+          $ref: '#/components/schemas/Links'
+    RevisionListItem:
+      type: object
+      required:
+        - schemaRevisionId
+        - href
+      properties:
+        schemaRevisionId:
+          type: string
+          example: '0x23039e6356ea6b703ce672e7cfac0b42765b150f63df78e2bd18ae785787f6a2'
+        href:
+          type: string
+    RevisionList:
+      type: object
+      required:
+        - self
+        - items
+        - total
+        - pageSize
+        - links
+      properties:
+        self:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevisionListItem'
+        total:
+          type: integer
+          format: int64
+        pageSize:
+          type: integer
+          format: int32
+        links:
+          $ref: '#/components/schemas/Links'
+    MetadataListItem:
+      type: object
+      required:
+        - metadataId
+        - href
+      properties:
+        metadataId:
+          type: string
+          example: '0x7c1f6c2e3a0b1d5e9f8a4b6c2d0e1f3a5b7c9d1e3f5a7b9c1d3e5f7a9b1c3d5e'
+        href:
+          type: string
+    MetadataList:
+      type: object
+      required:
+        - self
+        - items
+        - total
+        - pageSize
+        - links
+      properties:
+        self:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetadataListItem'
+        total:
+          type: integer
+          format: int64
+        pageSize:
+          type: integer
+          format: int32
+        links:
+          $ref: '#/components/schemas/Links'
+    ProblemDetails:
+      type: object
+      description: RFC 7807 problem details.
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string

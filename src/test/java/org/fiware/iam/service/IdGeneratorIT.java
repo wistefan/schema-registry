@@ -20,7 +20,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @MicronautTest(transactional = false)
-class IdGeneratorTest extends PostgresTestBase {
+class IdGeneratorIT extends PostgresTestBase {
 
 	// ID patterns from api/schema-management.yaml.
 	private static final Pattern HEX_ID = Pattern.compile("^0x[0-9a-f]{64}$");

@@ -125,6 +125,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetadataList'
+            application/ld+json:
+              schema:
+                $ref: '#/components/schemas/MetadataList'
         '400':
           $ref: '#/components/responses/BadRequest'
         '404':
@@ -147,6 +150,9 @@ paths:
           description: Raw JSON metadata.
           content:
             application/json:
+              schema:
+                $ref: '#/components/schemas/JsonObject'
+            application/ld+json:
               schema:
                 $ref: '#/components/schemas/JsonObject'
         '400':

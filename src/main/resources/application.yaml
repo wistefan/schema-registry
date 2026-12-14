@@ -1,0 +1,13 @@
+micronaut:
+  application:
+    name: schema-registry
+  server:
+    port: 8080
+
+endpoints:
+  all:
+    enabled: false
+  health:
+    enabled: true
+    sensitive: false
+    details-visible: NEVER

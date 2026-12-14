@@ -1,18 +1,21 @@
 package org.fiware.iam.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.micronaut.json.tree.JsonNode;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
-// Pins the JCS library behind IdGenerator.canonicalize to the RFC 8785 test vectors, since IDs depend on it.
-class JsonCanonicalizationTest {
-
-	private final IdGenerator idGenerator = new IdGenerator();
+class JsonCanonicalizerTest {
 
 	// RFC 8785 Appendix B: IEEE-754 bit patterns and their ECMAScript serialisation.
 	@ParameterizedTest
@@ -45,35 +48,42 @@ class JsonCanonicalizationTest {
 	void formatsNumbersLikeEcmaScript(String ieeeHex, String expected) {
 		double value = Double.longBitsToDouble(Long.parseUnsignedLong(ieeeHex, 16));
 
-		assertEquals("[" + expected + "]", idGenerator.canonicalize("[" + Double.toString(value) + "]"));
+		assertEquals(expected, JsonCanonicalizer.formatNumber(value));
+	}
+
+	@ParameterizedTest
+	@ValueSource(doubles = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN})
+	void refusesNonFiniteNumbers(double value) {
+		assertThrows(IllegalArgumentException.class, () -> JsonCanonicalizer.formatNumber(value));
 	}
 
 	// RFC 8785 section 3.2.2.2: only these characters are escaped, everything else is written verbatim.
 	static Stream<Arguments> stringEscapes() {
 		return Stream.of(
-				Arguments.of("\"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\"",
-						"\"\u20ac$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\""),
-				Arguments.of("\"\\b\\f\\r\\t\"", "\"\\b\\f\\r\\t\""),
-				Arguments.of("\"\\u001f\\u007f\\u00f6\"", "\"\\u001f\u007f\u00f6\""),
-				Arguments.of("\"\\ud83d\\ude00\"", "\"\ud83d\ude00\""));
+				Arguments.of("\u20ac$\u000f\nA'B\"\\\"/", "\"\u20ac$\\u000f\\nA'B\\\"\\\\\\\"/\""),
+				Arguments.of("\b\f\r\t", "\"\\b\\f\\r\\t\""),
+				Arguments.of("\u001f\u007f\u00f6", "\"\\u001f\u007f\u00f6\""),
+				Arguments.of("\ud83d\ude00", "\"\ud83d\ude00\""));
 	}
 
 	@ParameterizedTest
 	@MethodSource("stringEscapes")
-	void escapesStrings(String json, String expected) {
-		assertEquals("[" + expected + "]", idGenerator.canonicalize("[" + json + "]"));
+	void escapesStrings(String value, String expected) {
+		assertEquals(expected, JsonCanonicalizer.canonicalize(JsonNode.createStringNode(value)));
 	}
 
 	// RFC 8785 section 3.2.3: keys are sorted by UTF-16 code units, recursively, arrays keep their order.
 	@Test
 	void sortsKeysByUtf16CodeUnits() {
-		String nested = "{\"b\":null,\"a\":[false,1]}";
-		String json = "{\"\u20ac\":%1$s,\"\\r\":%1$s,\"\ufb33\":%1$s,\"1\":%1$s,\"\ud83d\ude00\":%1$s,\"\u0080\":%1$s,\"\u00f6\":%1$s}"
-				.formatted(nested);
+		Map<String, JsonNode> members = new LinkedHashMap<>();
+		for (String key : List.of("\u20ac", "\r", "\ufb33", "1", "\ud83d\ude00", "\u0080", "\u00f6")) {
+			members.put(key, JsonNode.createObjectNode(Map.of("b", JsonNode.nullNode(), "a", JsonNode.createArrayNode(
+					List.of(JsonNode.createBooleanNode(false), JsonNode.createNumberNode(1))))));
+		}
 
-		String sortedNested = "{\"a\":[false,1],\"b\":null}";
+		String nested = "{\"a\":[false,1],\"b\":null}";
 		String expected = "{\"\\r\":%1$s,\"1\":%1$s,\"\u0080\":%1$s,\"\u00f6\":%1$s,\"\u20ac\":%1$s,\"\ud83d\ude00\":%1$s,\"\ufb33\":%1$s}"
-				.formatted(sortedNested);
-		assertEquals(expected, idGenerator.canonicalize(json));
+				.formatted(nested);
+		assertEquals(expected, JsonCanonicalizer.canonicalize(JsonNode.createObjectNode(members)));
 	}
 }

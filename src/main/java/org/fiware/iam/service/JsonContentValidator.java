@@ -94,7 +94,7 @@ public final class JsonContentValidator {
 					"number %s has %d digits in the plain notation PostgreSQL returns, more than %d"
 							.formatted(exact, storedDigits, MAX_STORED_NUMBER_DIGITS));
 		}
-		if (!Double.isFinite(exact.doubleValue())) {
+		if (!Double.isFinite(JsonCanonicalizer.toDouble(number))) {
 			throw invalid(document, pointer,
 					"number %s is out of the IEEE-754 double range required for canonicalization".formatted(exact));
 		}

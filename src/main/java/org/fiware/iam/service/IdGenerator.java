@@ -1,5 +1,7 @@
 package org.fiware.iam.service;
 
+import io.micronaut.json.JsonMapper;
+import io.micronaut.json.tree.JsonNode;
 import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -8,7 +10,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import org.erdtman.jcs.JsonCanonicalizer;
 
 /**
  * Derives content-hash IDs from the stored JSON text: sha256 over its RFC 8785 canonical form.
@@ -26,6 +27,12 @@ public class IdGenerator {
 	private static final String BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 	private static final BigInteger BASE58_RADIX = BigInteger.valueOf(BASE58_ALPHABET.length());
 	private static final HexFormat HEX = HexFormat.of();
+
+	private final JsonMapper jsonMapper;
+
+	public IdGenerator(JsonMapper jsonMapper) {
+		this.jsonMapper = jsonMapper;
+	}
 
 	/** {@code 0x} + hex(sha256(JCS(schema))). */
 	public String revisionId(String schemaJson) {
@@ -62,10 +69,10 @@ public class IdGenerator {
 		return MULTIBASE_BASE58BTC_PREFIX + base58btc(digest);
 	}
 
-	/** RFC 8785 canonical form of the JSON text; numbers become their nearest double, as in ECMAScript. */
+	/** RFC 8785 canonical form of the JSON text. */
 	public String canonicalize(String json) {
 		try {
-			return new JsonCanonicalizer(json).getEncodedString();
+			return JsonCanonicalizer.canonicalize(jsonMapper.readValue(json, JsonNode.class));
 		} catch (IOException e) {
 			throw new UncheckedIOException("Stored JSON text is not parseable", e);
 		}

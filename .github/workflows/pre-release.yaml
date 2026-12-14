@@ -1,0 +1,48 @@
+name: Pre-Release
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+      - unlabeled
+
+# one run at a time per pull request: opening one with a label fires two events at once, and both
+# would publish the same pre-release
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  # X.Y.Z-PRE-<pull request number> from the semver label (major, minor, patch) of the pull request, see
+  # https://github.com/FIWARE/github-workflows
+  generate-version:
+    uses: FIWARE/github-workflows/.github/workflows/semver-version.yml@v1
+    permissions:
+      contents: read
+      pull-requests: write
+    with:
+      tag-prefix: ""
+
+  build-and-push:
+    needs: [ "generate-version" ]
+    uses: ./.github/workflows/publish-image.yaml
+    permissions:
+      contents: read
+    secrets: inherit
+    with:
+      version: ${{ needs.generate-version.outputs.version }}
+
+  # Publishes the pre-release, replacing the one of the previous push
+  git-release:
+    needs: [ "generate-version", "build-and-push" ]
+    uses: FIWARE/github-workflows/.github/workflows/github-release.yml@v1
+    permissions:
+      contents: write
+    with:
+      version: ${{ needs.generate-version.outputs.version }}
+      prerelease: true
+      files: |
+        LICENSE

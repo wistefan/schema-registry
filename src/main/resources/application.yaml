@@ -1,0 +1,59 @@
+micronaut:
+  application:
+    name: schema-registry
+  serde:
+    serialization:
+      # Serde's default (NON_EMPTY) would drop required empty arrays such as metadataIds.
+      inclusion: NON_NULL
+  server:
+    port: 8080
+    # Applies to both ports. Sized for the 64 MB native heap: a parsed request is several times its byte size.
+    max-request-size: 1MB
+    netty:
+      # A single acceptor thread is plenty; the workers share the default event loop below.
+      parent:
+        threads: 1
+  # Small, fixed thread counts keep the idle RSS low; the defaults scale with the host's CPU count.
+  # Database calls run on the blocking executor (virtual threads), so they are capped by the Hikari pool, not here.
+  netty:
+    event-loops:
+      default:
+        num-threads: 2
+  executors:
+    io:
+      type: fixed
+      n-threads: 4
+
+# Every value can be overridden by its environment variable, e.g. DATASOURCES_DEFAULT_URL.
+datasources:
+  default:
+    url: jdbc:postgresql://localhost:5432/schemaregistry
+    username: schemaregistry
+    password: schemaregistry
+    driver-class-name: org.postgresql.Driver
+    dialect: POSTGRES
+    schema-generate: NONE
+    maximum-pool-size: 5
+    minimum-idle: 1
+
+flyway:
+  datasources:
+    default:
+      enabled: true
+
+endpoints:
+  all:
+    enabled: false
+  health:
+    enabled: true
+    sensitive: false
+    details-visible: NEVER
+
+registry:
+  management:
+    # Port of the management API (REGISTRY_MANAGEMENT_PORT); the TSR API stays on micronaut.server.port.
+    # Keep it unreachable from untrusted networks: the management API has no authentication.
+    port: 8081
+  # Origin of Location headers and TSR links, e.g. https://tsr.example.org (REGISTRY_BASE_URL).
+  # Unset: the request's host, honouring forwarded headers.
+  # base-url:

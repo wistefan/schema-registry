@@ -285,7 +285,8 @@ public class SchemaService {
 	}
 
 	private static ConflictException schemaConflict(String schemaId) {
-		return new ConflictException("Schema %s already exists.".formatted(schemaId));
+		return new ConflictException(("Schema %s already exists: its first revision has the same content. "
+				+ "Use PUT /schema/%s to add a revision to it.").formatted(schemaId, schemaId));
 	}
 
 	private static ConflictException revisionConflict(String schemaId, String revisionId) {

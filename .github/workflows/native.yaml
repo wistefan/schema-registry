@@ -7,7 +7,8 @@ on:
   pull_request:
 
 env:
-  IMAGE: quay.io/fiware/schema-registry:ci
+  IMAGE_REPOSITORY: quay.io/fiware/schema-registry
+  IMAGE_TAG: ci
 
 jobs:
   native:
@@ -38,13 +39,13 @@ jobs:
           cache: maven
 
       - name: Build native image
-        run: mvn -B package -Dpackaging=docker-native -DskipTests -Dimage.tag=ci
+        run: mvn -B package -Dpackaging=docker-native -DskipTests -Dimage.repository="${IMAGE_REPOSITORY}" -Dimage.tag="${IMAGE_TAG}"
 
       - name: Start native image
         run: |
           docker run -d --name schema-registry --network host \
             -e DATASOURCES_DEFAULT_URL=jdbc:postgresql://localhost:5432/schemaregistry \
-            "${IMAGE}"
+            "${IMAGE_REPOSITORY}:${IMAGE_TAG}"
 
       - name: Smoke test
         run: scripts/smoke-test.sh http://localhost:8080 http://localhost:8081

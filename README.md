@@ -34,11 +34,13 @@ Management endpoints:
 
 | Method and path | Effect |
 |-----------------|--------|
-| `POST /schema` | Creates a schema from `{schema, metadata?[]}`. Returns `201` with `{schemaId, schemaRevisionId, metadataIds}` and the TSR URL in `Location` |
-| `PUT /schema/{schemaId}` | Adds a new revision (same body as `POST /schema`; `metadata` is attached to the new revision). Returns `200` with `{schemaId, schemaRevisionId, metadataIds}`, or `409` if this schema already has a revision with the same content |
+| `POST /schema` | Creates a schema from `{schema, metadata?[]}`. Returns `201` with `{schemaId, schemaRevisionId, metadataIds}` and the TSR URL in `Location`. The schema ID is derived from the content, so posting the same schema again returns `409`. Use `PUT /schema/{schemaId}` to add a revision instead |
+| `PUT /schema/{schemaId}` | Adds a new revision (same body as `POST /schema`; `metadata` is attached to the new revision). Returns `200` with `{schemaId, schemaRevisionId, metadataIds}`, `404` if the schema does not exist, or `409` if this schema already has a revision with the same content (reverting to an earlier revision is not possible) |
 | `DELETE /schema/{schemaId}` | Deletes the schema with all revisions and metadata. Returns `204`, or `404` if it does not exist |
-| `POST /schema/{schemaId}/revisions/{schemaRevisionId}/metadata` | Attaches the request body (the metadata document itself) to the revision. Returns `201` with `{metadataId}`, or `409` if the revision already has it |
+| `POST /schema/{schemaId}/revisions/{schemaRevisionId}/metadata` | Attaches the request body (the metadata document itself) to the revision. Returns `201` with `{metadataId}`, `404` if the schema or revision does not exist, or `409` if the revision already has it |
 | `DELETE /schema/{schemaId}/revisions/{schemaRevisionId}/metadata/{metadataId}` | Removes a metadata document. Returns `204`, or `404` if it does not exist |
+
+Malformed IDs and documents that break the [content rules](#content-rules) are rejected with `400`.
 
 Example:
 
@@ -76,9 +78,10 @@ Requests are rejected with `400` if a document contains:
 - a number PostgreSQL `numeric` cannot hold (more than 16383 digits after the decimal point, e.g. `1e-20000`);
 - a number with more than 1000 digits when written out in plain notation (e.g. `1E-1000`), because the document
   could not be read back;
-- the same metadata document twice in one request.
+- the same metadata document twice in one request, or more than 100 metadata documents in one request.
 
 The `detail` of the error names the document and the JSON pointer of the offending value.
+Request bodies larger than `micronaut.server.max-request-size` (default `1MB`) are rejected with `413`.
 
 ## Configuration
 
@@ -93,13 +96,15 @@ variable: upper-case it and replace `.` and `-` with `_`, e.g. `datasources.defa
 | `datasources.default.maximum-pool-size` | `5` | Maximum number of database connections, which also caps concurrent DB work |
 | `datasources.default.minimum-idle` | `1` | Idle connections kept open |
 | `registry.base-url` | unset | Origin of `Location` headers and TSR links, e.g. `https://tsr.example.org`. If unset, the request's host is used, honouring forwarded headers (a request to the management port gets links on the TSR port), and a warning is logged at startup. Set it in production |
+| `micronaut.server.max-request-size` | `1MB` | Largest accepted request body on both ports. Keep it well below the heap size |
 | `micronaut.server.port` | `8080` | Port of the TSR read API and `/health` |
 | `registry.management.port` | `8081` | Port of the management API (`/schema`); it is not served on `micronaut.server.port` |
 | `micronaut.netty.event-loops.default.num-threads` | `2` | Netty event-loop threads, which handle all HTTP I/O |
 | `micronaut.server.netty.parent.threads` | `1` | Netty acceptor threads |
 | `micronaut.executors.io.type` / `n-threads` | `fixed` / `4` | Size of Micronaut's I/O executor |
 
-The database schema is created and migrated by Flyway at startup. Request handlers run on virtual threads, so the
+The database and its user must exist before the first start. The user needs permission to create tables in the
+database. Flyway then creates and migrates the tables at startup, so no manual SQL is needed. Request handlers run on virtual threads, so the
 number of requests served in parallel is limited by the connection pool rather than by a thread pool.
 
 The native image caps its heap at 64 MB by default (`-R:MaxHeapSize`, set at build time through the
@@ -117,7 +122,10 @@ management port, for example with a Kubernetes NetworkPolicy or firewall rule, t
 
 Also set `registry.base-url` in production. Without it, `Location` headers and list links are built from the
 client-supplied `Host` and `Forwarded`/`X-Forwarded-*` headers, so a shared cache in front of the registry could
-serve links to an origin chosen by another client.
+serve links to an origin chosen by another client. If you cannot set it, restrict the accepted hosts with
+`micronaut.server.host-resolution.allowed-hosts`.
+
+Every successful change through the management API is logged at `INFO` with the affected IDs and the client address.
 
 ## Running
 

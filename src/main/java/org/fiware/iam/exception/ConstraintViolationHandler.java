@@ -10,7 +10,6 @@ import jakarta.inject.Singleton;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Path;
-import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
@@ -20,10 +19,6 @@ import java.util.stream.StreamSupport;
 public class ConstraintViolationHandler extends ProblemExceptionHandler<ConstraintViolationException> {
 
 	private static final String DETAIL_SEPARATOR = "; ";
-	// Generated parameter names that differ from the query names clients send (api/trusted-schemas-registry.yaml).
-	private static final Map<String, String> WIRE_NAMES = Map.of(
-			"pageAfter", "page[after]",
-			"pageSize", "page[size]");
 
 	public ConstraintViolationHandler(ErrorResponseProcessor<?> errorResponseProcessor) {
 		super(errorResponseProcessor, HttpStatus.BAD_REQUEST);
@@ -43,7 +38,7 @@ public class ConstraintViolationHandler extends ProblemExceptionHandler<Constrai
 		String field = StreamSupport.stream(violation.getPropertyPath().spliterator(), false)
 				.reduce((first, second) -> second)
 				.map(Path.Node::getName)
-				.map(name -> WIRE_NAMES.getOrDefault(name, name))
+				.map(ParameterNames::wireName)
 				.orElse("request");
 		return field + " " + violation.getMessage();
 	}

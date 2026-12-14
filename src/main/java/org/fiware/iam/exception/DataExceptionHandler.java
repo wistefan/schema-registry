@@ -22,7 +22,8 @@ public class DataExceptionHandler extends ProblemExceptionHandler<DataAccessExce
 
 	// untranslatable_character, invalid_text_representation, numeric_value_out_of_range
 	private static final Set<String> INVALID_INPUT_STATES = Set.of("22P05", "22P02", "22003");
-	private static final String INVALID_INPUT_DETAIL = "The submitted JSON content cannot be stored.";
+	private static final String INVALID_INPUT_DETAIL = "The database rejected the submitted JSON content. Check it "
+			+ "for \\u0000 characters, unpaired surrogates and numbers outside the PostgreSQL numeric range.";
 
 	public DataExceptionHandler(ErrorResponseProcessor<?> errorResponseProcessor) {
 		super(errorResponseProcessor, HttpStatus.BAD_REQUEST);

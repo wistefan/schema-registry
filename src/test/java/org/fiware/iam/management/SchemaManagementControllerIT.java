@@ -16,6 +16,7 @@ import io.micronaut.json.tree.JsonNode;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import jakarta.inject.Inject;
 import java.io.IOException;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.fiware.iam.ControllerTestBase;
 import org.fiware.iam.exception.Problem;
@@ -49,6 +50,9 @@ class SchemaManagementControllerIT extends ControllerTestBase {
 
 	private static final String BIG_INTEGER = "9223372036854775807";
 	private static final String LONG_DECIMAL = "1.234567890123456789012345";
+	// Mirror api/schema-management.yaml (SchemaRequest.metadata maxItems) and micronaut.server.max-request-size.
+	private static final int MAX_METADATA_ITEMS = 100;
+	private static final int MAX_REQUEST_BYTES = 1024 * 1024;
 
 	@Inject
 	SchemaRepository schemaRepository;
@@ -167,6 +171,11 @@ class SchemaManagementControllerIT extends ControllerTestBase {
 				Arguments.of(HttpMethod.POST, "/schema", "{\"schema\":{}}", HttpStatus.BAD_REQUEST),
 				Arguments.of(HttpMethod.POST, "/schema", "{\"schema\":[]}", HttpStatus.BAD_REQUEST),
 				Arguments.of(HttpMethod.POST, METADATA_PATH, "[]", HttpStatus.BAD_REQUEST),
+				Arguments.of(HttpMethod.POST, "/schema", schemaRequest(OTHER_SCHEMA, distinctMetadata(MAX_METADATA_ITEMS + 1)),
+						HttpStatus.BAD_REQUEST),
+				// 413: body above the request size limit
+				Arguments.of(HttpMethod.POST, "/schema", schemaRequest(oversizedDocument()),
+						HttpStatus.REQUEST_ENTITY_TOO_LARGE),
 				// 404: unknown parents
 				Arguments.of(HttpMethod.PUT, "/schema/" + UNKNOWN_SCHEMA_ID, schemaRequest(OTHER_SCHEMA),
 						HttpStatus.NOT_FOUND),
@@ -174,6 +183,8 @@ class SchemaManagementControllerIT extends ControllerTestBase {
 				Arguments.of(HttpMethod.POST, SCHEMA_PATH + "/revisions/" + UNKNOWN_HEX_ID + "/metadata",
 						OTHER_METADATA, HttpStatus.NOT_FOUND),
 				Arguments.of(HttpMethod.DELETE, METADATA_PATH + "/" + UNKNOWN_HEX_ID, null, HttpStatus.NOT_FOUND),
+				Arguments.of(HttpMethod.DELETE, SCHEMA_PATH + "/revisions/" + UNKNOWN_HEX_ID + "/metadata/" + METADATA_ID,
+						null, HttpStatus.NOT_FOUND),
 				// 409: content that already exists
 				Arguments.of(HttpMethod.POST, "/schema", schemaRequest(SCHEMA), HttpStatus.CONFLICT),
 				Arguments.of(HttpMethod.PUT, SCHEMA_PATH, schemaRequest(SCHEMA), HttpStatus.CONFLICT),
@@ -190,6 +201,14 @@ class SchemaManagementControllerIT extends ControllerTestBase {
 						Arguments.of(HttpMethod.POST, "/schema", schemaRequest(OTHER_SCHEMA, document),
 								HttpStatus.BAD_REQUEST),
 						Arguments.of(HttpMethod.POST, METADATA_PATH, document, HttpStatus.BAD_REQUEST)));
+	}
+
+	private static String[] distinctMetadata(int count) {
+		return IntStream.range(0, count).mapToObj(i -> "{\"index\":" + i + "}").toArray(String[]::new);
+	}
+
+	private static String oversizedDocument() {
+		return "{\"description\":\"" + "x".repeat(MAX_REQUEST_BYTES) + "\"}";
 	}
 
 	private String resolve(String path) {

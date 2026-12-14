@@ -225,7 +225,7 @@ class TrustedSchemasRegistryControllerIT extends ControllerTestBase {
 	}
 
 	@ParameterizedTest
-	@CsvSource({"page[after], 0", "page[size], 51"})
+	@CsvSource({"page[after], 0", "page[size], 51", "page[after], first", "page[size], ten"})
 	void pagingErrorsNameTheQueryParameter(String parameter, String value) throws IOException {
 		String detail = assertProblemDetails(get(SCHEMAS + "?" + parameter + "=" + value,
 				MediaType.APPLICATION_JSON_TYPE), HttpStatus.BAD_REQUEST).detail();

@@ -7,6 +7,8 @@ micronaut:
       inclusion: NON_NULL
   server:
     port: 8080
+    # Applies to both ports. Sized for the 64 MB native heap: a parsed request is several times its byte size.
+    max-request-size: 1MB
     netty:
       # A single acceptor thread is plenty; the workers share the default event loop below.
       parent:

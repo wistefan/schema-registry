@@ -51,11 +51,13 @@ public class TsrUrls {
 		this.tsrPort = tsrPort;
 		if (!this.configuredBaseUrl.isEmpty() && !isAbsoluteUri(this.configuredBaseUrl)) {
 			throw new ConfigurationException(
-					"registry.base-url is not an absolute URL: " + this.configuredBaseUrl);
+					"registry.base-url must be an absolute URL with scheme and host, e.g. https://tsr.example.org, "
+								+ "but is: " + this.configuredBaseUrl);
 		}
 		if (this.configuredBaseUrl.isEmpty()) {
-			LOGGER.warn("registry.base-url is not set: links and Location headers follow the client-supplied Host "
-					+ "and forwarded headers. Set it in production.");
+			LOGGER.warn("registry.base-url is not set: links and Location headers are built from the client-supplied "
+					+ "Host and forwarded headers. In production, set registry.base-url (env REGISTRY_BASE_URL) to the "
+					+ "public origin of the TSR API, e.g. https://tsr.example.org.");
 		}
 	}
 
@@ -69,7 +71,7 @@ public class TsrUrls {
 		}
 		String resolved = hostResolver.resolve(request);
 		if (!isAbsoluteUri(resolved)) {
-			throw new InvalidRequestException("The request host does not form a valid URL: " + resolved);
+			throw invalidHost(resolved);
 		}
 		return onTsrPort(request, URI.create(resolved));
 	}
@@ -124,8 +126,13 @@ public class TsrUrls {
 			return new URI(resolved.getScheme(), resolved.getUserInfo(), resolved.getHost(), tsrPort.getAsInt(),
 					resolved.getPath(), null, null).toString();
 		} catch (URISyntaxException e) {
-			throw new InvalidRequestException("The request host does not form a valid URL: " + resolved);
+			throw invalidHost(resolved);
 		}
+	}
+
+	private static InvalidRequestException invalidHost(Object resolved) {
+		return new InvalidRequestException("The request's Host or forwarded headers do not form a valid URL: "
+				+ resolved + ". Send a valid Host header, or ask the operator to set registry.base-url.");
 	}
 
 	private static boolean isAbsoluteUri(String url) {

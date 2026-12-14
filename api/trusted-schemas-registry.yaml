@@ -5,7 +5,7 @@ info:
     Read API of the EBSI Trusted Schemas Registry (TSR) v3.
     Lists schemas, their revisions and revision metadata, and returns the raw JSON documents.
     Blockchain-only endpoints (contract details, ABI) are out of scope.
-    Paths carry the full `/trusted-schemas-registry/v3` prefix because the generated controllers ignore the server URL.
+    All paths include the `/trusted-schemas-registry/v3` prefix, so the server URL is the bare origin of the registry.
   version: 3.0.0
   license:
     name: Apache 2.0
@@ -15,6 +15,7 @@ servers:
 tags:
   - name: schemas
     description: Trusted schemas, their revisions and revision metadata.
+# Paths carry the full prefix because the generated controllers ignore the server URL.
 paths:
   /trusted-schemas-registry/v3/schemas:
     get:

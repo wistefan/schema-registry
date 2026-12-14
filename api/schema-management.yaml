@@ -216,7 +216,8 @@ components:
           $ref: '#/components/schemas/JsonObject'
         metadata:
           type: array
-          description: Metadata documents to attach to the new revision.
+          description: Metadata documents to attach to the new revision, at most 100.
+          maxItems: 100
           items:
             $ref: '#/components/schemas/JsonObject'
     SchemaCreated:

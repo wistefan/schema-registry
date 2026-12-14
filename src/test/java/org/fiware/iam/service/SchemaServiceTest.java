@@ -1,6 +1,7 @@
 package org.fiware.iam.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -14,6 +15,7 @@ import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -95,7 +97,7 @@ class SchemaServiceTest extends PostgresTestBase {
 
 	@Test
 	void createRejectsRepeatedMetadata() {
-		assertThrows(ConflictException.class,
+		assertThrows(InvalidContentException.class,
 				() -> schemaService.create(json(SCHEMA_A), List.of(json(METADATA_1), json(METADATA_1))));
 		assertEquals(0, schemaRepository.count());
 	}
@@ -177,6 +179,34 @@ class SchemaServiceTest extends PostgresTestBase {
 						.revisionNumber())
 				.toList();
 		assertEquals(IntStream.rangeClosed(1, CONCURRENT_WRITERS + 1).boxed().toList(), revisionNumbers);
+	}
+
+	@Test
+	void concurrentCreatesOfSameSchemaYieldOneSchemaAndConflicts() throws Exception {
+		CountDownLatch start = new CountDownLatch(1);
+		Callable<SchemaService.CreatedRevision> writer = () -> {
+			start.await();
+			return schemaService.create(json(SCHEMA_A), null);
+		};
+
+		int succeeded = 0;
+		try (ExecutorService executor = Executors.newFixedThreadPool(CONCURRENT_WRITERS)) {
+			List<Future<SchemaService.CreatedRevision>> results = IntStream.range(0, CONCURRENT_WRITERS)
+					.mapToObj(i -> executor.submit(writer))
+					.toList();
+			start.countDown();
+			for (Future<SchemaService.CreatedRevision> result : results) {
+				try {
+					result.get();
+					succeeded++;
+				} catch (ExecutionException e) {
+					assertInstanceOf(ConflictException.class, e.getCause());
+				}
+			}
+		}
+
+		assertEquals(1, succeeded);
+		assertEquals(1, schemaRepository.count());
 	}
 
 	@Test

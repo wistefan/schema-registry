@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.fiware.iam.exception.ConflictException;
+import org.fiware.iam.exception.InvalidContentException;
 import org.fiware.iam.exception.MetadataNotFoundException;
 import org.fiware.iam.exception.RevisionNotFoundException;
 import org.fiware.iam.exception.SchemaNotFoundException;
@@ -244,7 +245,7 @@ public class SchemaService {
 		for (JsonNode node : metadata) {
 			Document document = toMetadataDocument(node);
 			if (!ids.add(document.id())) {
-				throw new ConflictException("Metadata %s is given more than once.".formatted(document.id()));
+				throw new InvalidContentException("Metadata %s is given more than once.".formatted(document.id()));
 			}
 			documents.add(document);
 		}
